@@ -344,4 +344,52 @@ def kopiraj_plan(plan_id: int, podaci: schemas.PlanKopija, db: Session = Depends
     db.refresh(novi)
     return novi
 
+@app.patch("/dani/{dan_id}", response_model=schemas.DanOut)
+def izmeni_dan(dan_id: int, podaci: schemas.DanUpdate, db: Session = Depends(get_db)):
+    dan = db.get(models.DanPlana, dan_id)
+    if dan is None:
+        raise HTTPException(status_code=404, detail="Dan ne postoji")
+    primeni_izmene(dan, podaci)
+    db.commit()
+    db.refresh(dan)
+    return dan
+
+
+@app.delete("/dani/{dan_id}")
+def obrisi_dan(dan_id: int, db: Session = Depends(get_db)):
+    dan = db.get(models.DanPlana, dan_id)
+    if dan is None:
+        raise HTTPException(status_code=404, detail="Dan ne postoji")
+    ima_treninge = db.query(models.Trening).filter(models.Trening.dan_id == dan_id).first()
+    if ima_treninge:
+        raise HTTPException(
+            status_code=400,
+            detail="Dan ima upisane treninge i ne može da se obriše. Napravi novi plan.",
+        )
+    db.query(models.VezbaUDanu).filter(models.VezbaUDanu.dan_id == dan_id).delete()
+    db.delete(dan)
+    db.commit()
+    return {"poruka": "Dan obrisan"}
+
+
+@app.patch("/vezbe-u-danu/{stavka_id}", response_model=schemas.VezbaUDanuOut)
+def izmeni_vezbu_u_danu(stavka_id: int, podaci: schemas.VezbaUDanuUpdate, db: Session = Depends(get_db)):
+    stavka = db.get(models.VezbaUDanu, stavka_id)
+    if stavka is None:
+        raise HTTPException(status_code=404, detail="Stavka ne postoji")
+    primeni_izmene(stavka, podaci)
+    db.commit()
+    db.refresh(stavka)
+    return stavka
+
+
+@app.delete("/vezbe-u-danu/{stavka_id}")
+def ukloni_vezbu_iz_dana(stavka_id: int, db: Session = Depends(get_db)):
+    stavka = db.get(models.VezbaUDanu, stavka_id)
+    if stavka is None:
+        raise HTTPException(status_code=404, detail="Stavka ne postoji")
+    db.delete(stavka)
+    db.commit()
+    return {"poruka": "Vežba uklonjena iz dana"}
+
 app.mount("/app", StaticFiles(directory="frontend", html=True), name="frontend")

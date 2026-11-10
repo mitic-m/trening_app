@@ -185,3 +185,13 @@ class SerijaUpdate(BaseModel):
 class PlanKopija(BaseModel):
     klijent_id: int
     naziv: str | None = None
+
+
+class DanUpdate(BaseModel):
+    naziv: str | None = None
+    redni_broj: int | None = None
+
+
+class VezbaUDanuUpdate(BaseModel):
+    serije: int | None = None
+    ponavljanja: int | None = None
