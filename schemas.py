@@ -16,7 +16,7 @@ class KlijentOut(KlijentCreate):
 
 class VezbaCreate(BaseModel):
     naziv: str
-    misicna_grupa: str | None = None
+    kategorija: str | None = None
 
 
 class VezbaOut(VezbaCreate):

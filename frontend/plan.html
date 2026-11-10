@@ -69,7 +69,7 @@
   <h2>Nova vežba u katalogu</h2>
   <div class="red">
     <input id="vezba-naziv" placeholder="Naziv vežbe">
-    <input id="vezba-grupa" placeholder="Mišićna grupa (nije obavezno)">
+    <input id="vezba-grupa" placeholder="Kategorija (npr. push, pull, donji deo)">
   </div>
   <button onclick="novaVezba()">Dodaj u katalog</button>
 
@@ -281,7 +281,7 @@
       }
       const odgovor = await posalji("/vezbe", {
         naziv: naziv,
-        misicna_grupa: $("vezba-grupa").value.trim() || null,
+        kategorija: $("vezba-grupa").value.trim() || null,
       });
       if (!(await proveri(odgovor))) return;
       const vezba = await odgovor.json();

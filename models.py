@@ -19,7 +19,7 @@ class Vezba(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     naziv: Mapped[str] = mapped_column(String(100), unique=True)
-    misicna_grupa: Mapped[str | None] = mapped_column(String(50), default=None)
+    kategorija: Mapped[str | None] = mapped_column(String(50), default=None)
 
 
 class Plan(Base):
