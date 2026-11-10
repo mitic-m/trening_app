@@ -40,16 +40,6 @@ def svi_klijenti(db: Session = Depends(get_db)):
     return db.query(models.Klijent).all()
 
 
-@app.delete("/klijenti/{klijent_id}")
-def obrisi_klijenta(klijent_id: int, db: Session = Depends(get_db)):
-    klijent = db.get(models.Klijent, klijent_id)
-    if klijent is None:
-        raise HTTPException(status_code=404, detail="Klijent ne postoji")
-    db.delete(klijent)
-    db.commit()
-    return {"poruka": "Klijent obrisan"}
-
-
 @app.post("/vezbe", response_model=schemas.VezbaOut)
 def dodaj_vezbu(podaci: schemas.VezbaCreate, db: Session = Depends(get_db)):
     postoji = db.query(models.Vezba).filter(models.Vezba.naziv == podaci.naziv).first()
@@ -391,5 +381,57 @@ def ukloni_vezbu_iz_dana(stavka_id: int, db: Session = Depends(get_db)):
     db.delete(stavka)
     db.commit()
     return {"poruka": "Vežba uklonjena iz dana"}
+
+
+def obrisi_plan_sa_sadrzajem(db: Session, plan):
+    dani = db.query(models.DanPlana).filter(models.DanPlana.plan_id == plan.id).all()
+    for dan in dani:
+        db.query(models.VezbaUDanu).filter(models.VezbaUDanu.dan_id == dan.id).delete()
+        db.delete(dan)
+    db.delete(plan)
+
+
+@app.delete("/planovi/{plan_id}")
+def obrisi_plan(plan_id: int, db: Session = Depends(get_db)):
+    plan = db.get(models.Plan, plan_id)
+    if plan is None:
+        raise HTTPException(status_code=404, detail="Plan ne postoji")
+    dani_ids = [
+        d.id for d in db.query(models.DanPlana).filter(models.DanPlana.plan_id == plan_id).all()
+    ]
+    if dani_ids:
+        ima_treninge = (
+            db.query(models.Trening).filter(models.Trening.dan_id.in_(dani_ids)).first()
+        )
+        if ima_treninge:
+            raise HTTPException(
+                status_code=400,
+                detail="Po ovom planu su već upisani treninzi, pa ne može da se obriše.",
+            )
+    obrisi_plan_sa_sadrzajem(db, plan)
+    db.commit()
+    return {"poruka": "Plan obrisan"}
+
+
+@app.delete("/klijenti/{klijent_id}")
+def obrisi_klijenta(klijent_id: int, db: Session = Depends(get_db)):
+    klijent = db.get(models.Klijent, klijent_id)
+    if klijent is None:
+        raise HTTPException(status_code=404, detail="Klijent ne postoji")
+
+    treninzi = db.query(models.Trening).filter(models.Trening.klijent_id == klijent_id).all()
+    for trening in treninzi:
+        db.query(models.SerijaTreninga).filter(
+            models.SerijaTreninga.trening_id == trening.id
+        ).delete()
+        db.delete(trening)
+
+    planovi = db.query(models.Plan).filter(models.Plan.klijent_id == klijent_id).all()
+    for plan in planovi:
+        obrisi_plan_sa_sadrzajem(db, plan)
+
+    db.delete(klijent)
+    db.commit()
+    return {"poruka": "Klijent i svi njegovi podaci obrisani"}
 
 app.mount("/app", StaticFiles(directory="frontend", html=True), name="frontend")

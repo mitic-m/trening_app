@@ -40,6 +40,8 @@
   <label for="plan-naziv">Novi plan za ovog klijenta</label>
   <input id="plan-naziv" placeholder="Naziv plana">
   <button onclick="noviPlan()">Napravi plan</button>
+  <button onclick="obrisiPlan()">Obriši izabrani plan</button>
+  <button onclick="obrisiKlijenta()">Obriši izabranog klijenta</button>
 
   <h2>Kopiraj izabrani plan</h2>
   <label for="klijent-cilj">Kopiraj za klijenta</label>
@@ -327,6 +329,30 @@
       const odgovor = await posaljiMetodom(`/vezbe-u-danu/${stavka.id}`, "DELETE");
       if (!(await proveri(odgovor))) return;
       await prikaziPlan(danId);
+    }
+
+    async function obrisiPlan() {
+      if (!plan) {
+        $("poruka").textContent = "Nema izabranog plana.";
+        return;
+      }
+      if (!confirm(`Obrisati plan "${plan.naziv}" sa svim danima i vežbama?`)) return;
+      const odgovor = await posaljiMetodom(`/planovi/${plan.id}`, "DELETE");
+      if (!(await proveri(odgovor))) return;
+      await ucitajPlanove();
+    }
+
+    async function obrisiKlijenta() {
+      const sel = $("klijent");
+      if (!sel.value) {
+        $("poruka").textContent = "Nema izabranog klijenta.";
+        return;
+      }
+      const ime = sel.selectedOptions[0].textContent;
+      if (!confirm(`Obrisati klijenta "${ime}" i SVE njegove planove i treninge? Ovo ne može da se poništi.`)) return;
+      const odgovor = await posaljiMetodom(`/klijenti/${sel.value}`, "DELETE");
+      if (!(await proveri(odgovor))) return;
+      await ucitajKlijente();
     }
 
     ucitajKlijente();
