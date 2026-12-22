@@ -1,4 +1,6 @@
 from datetime import date
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -195,3 +197,20 @@ class DanUpdate(BaseModel):
 class VezbaUDanuUpdate(BaseModel):
     serije: int | None = None
     ponavljanja: int | None = None
+
+
+class KorisnikCreate(BaseModel):
+    korisnicko_ime: str = Field(min_length=3, max_length=50)
+    lozinka: str = Field(min_length=8)
+    uloga: Literal["trener", "klijent"]
+    klijent_id: int | None = None
+
+
+class KorisnikOut(BaseModel):
+    # Namerno bez lozinke i heša: to se nikad ne vraća iz API-ja
+    id: int
+    korisnicko_ime: str
+    uloga: str
+    klijent_id: int | None
+
+    model_config = ConfigDict(from_attributes=True)

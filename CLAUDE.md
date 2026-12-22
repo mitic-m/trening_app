@@ -23,8 +23,8 @@
 
 ## Sledeći korak
 Klijenti sami upisuju šta su uradili na treningu. Ovo zahteva prijavu (login), da svaki klijent vidi i menja samo svoje podatke. Redosled:
-1. Tabela korisnika (`Korisnik`: korisničko ime, heš lozinke, uloga trener/klijent, veza sa klijentom).
-2. Bezbedno čuvanje lozinke (heš).
+1. ~~Tabela korisnika (`Korisnik`: korisničko ime, heš lozinke, uloga trener/klijent, veza sa klijentom).~~ Urađeno.
+2. ~~Bezbedno čuvanje lozinke (heš).~~ Urađeno: `bezbednost.py` (pwdlib, Argon2), pravljenje naloga preko `POST /korisnici`. Za sada nije zaštićeno, to dolazi u koraku 4.
 3. Prijava (token).
 4. Zaštita endpointa: trener sme sve, klijent samo svoje.
 5. Frontend: stranica za prijavu i unos treninga za klijenta.

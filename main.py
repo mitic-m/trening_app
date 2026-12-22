@@ -3,6 +3,7 @@ from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import Session
 
+from bezbednost import napravi_hes
 from database import Base, engine, SessionLocal
 from pdf_izvestaj import napravi_pdf
 import models
@@ -465,5 +466,48 @@ def obrisi_klijenta(klijent_id: int, db: Session = Depends(get_db)):
     db.delete(klijent)
     db.commit()
     return {"poruka": "Klijent i svi njegovi podaci obrisani"}
+
+
+@app.post("/korisnici", response_model=schemas.KorisnikOut)
+def napravi_nalog(podaci: schemas.KorisnikCreate, db: Session = Depends(get_db)):
+    zauzeto = (
+        db.query(models.Korisnik)
+        .filter(models.Korisnik.korisnicko_ime == podaci.korisnicko_ime)
+        .first()
+    )
+    if zauzeto:
+        raise HTTPException(status_code=400, detail="Korisničko ime je zauzeto")
+
+    if podaci.uloga == "trener":
+        if podaci.klijent_id is not None:
+            raise HTTPException(status_code=400, detail="Nalog trenera ne sme biti vezan za klijenta")
+    else:
+        if podaci.klijent_id is None:
+            raise HTTPException(status_code=400, detail="Nalog klijenta mora imati klijent_id")
+        if db.get(models.Klijent, podaci.klijent_id) is None:
+            raise HTTPException(status_code=404, detail="Klijent ne postoji")
+        ima_nalog = (
+            db.query(models.Korisnik)
+            .filter(models.Korisnik.klijent_id == podaci.klijent_id)
+            .first()
+        )
+        if ima_nalog:
+            raise HTTPException(status_code=400, detail="Ovaj klijent već ima nalog")
+
+    korisnik = models.Korisnik(
+        korisnicko_ime=podaci.korisnicko_ime,
+        lozinka_hes=napravi_hes(podaci.lozinka),  # u bazu ide samo heš
+        uloga=podaci.uloga,
+        klijent_id=podaci.klijent_id,
+    )
+    db.add(korisnik)
+    db.commit()
+    db.refresh(korisnik)
+    return korisnik
+
+
+@app.get("/korisnici", response_model=list[schemas.KorisnikOut])
+def svi_nalozi(db: Session = Depends(get_db)):
+    return db.query(models.Korisnik).all()
 
 app.mount("/app", StaticFiles(directory="frontend", html=True), name="frontend")
