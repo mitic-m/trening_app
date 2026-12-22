@@ -85,7 +85,18 @@
       const planId = $("plan").value;
       plan = planId ? await dohvati(`/planovi/${planId}`) : null;
       popuni("dan", plan ? plan.dani : [], (d) => d.naziv);
+      if (plan) await izaberiDanNaRedu(plan.id);
       await prikaziVezbe();
+    }
+
+    // Pita server koji dan je klijentu na redu, izabere ga i označi
+    async function izaberiDanNaRedu(planId) {
+      const odgovor = await fetch(`/planovi/${planId}/danas`);
+      if (!odgovor.ok) return;  // npr. plan još nema dane
+      const dan = await odgovor.json();
+      $("dan").value = dan.id;
+      const opcija = $("dan").selectedOptions[0];
+      if (opcija) opcija.textContent += " (na redu danas)";
     }
 
     async function prikaziVezbe() {

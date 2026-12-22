@@ -137,6 +137,35 @@ def ceo_plan(plan_id: int, db: Session = Depends(get_db)):
     return plan
 
 
+@app.get("/planovi/{plan_id}/danas", response_model=schemas.DanDetalj)
+def dan_na_redu(plan_id: int, db: Session = Depends(get_db)):
+    plan = db.get(models.Plan, plan_id)
+    if plan is None:
+        raise HTTPException(status_code=404, detail="Plan ne postoji")
+    dani = plan.dani  # već poređani po redni_broj
+    if not dani:
+        raise HTTPException(status_code=404, detail="Plan nema nijedan dan")
+
+    # Poslednji trening ovog klijenta odrađen po nekom danu iz ovog plana
+    poslednji = (
+        db.query(models.Trening)
+        .join(models.DanPlana, models.Trening.dan_id == models.DanPlana.id)
+        .filter(
+            models.DanPlana.plan_id == plan_id,
+            models.Trening.klijent_id == plan.klijent_id,
+        )
+        .order_by(models.Trening.datum.desc(), models.Trening.id.desc())
+        .first()
+    )
+    if poslednji is None:
+        return dani[0]  # još nije trenirao po ovom planu: kreće od prvog dana
+
+    for i, dan in enumerate(dani):
+        if dan.id == poslednji.dan_id:
+            return dani[(i + 1) % len(dani)]  # posle poslednjeg dana opet prvi
+    return dani[0]
+
+
 @app.post("/treninzi", response_model=schemas.TreningOut)
 def dodaj_trening(podaci: schemas.TreningCreate, db: Session = Depends(get_db)):
     if db.get(models.Klijent, podaci.klijent_id) is None:
