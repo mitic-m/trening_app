@@ -19,10 +19,15 @@
 - Klijenti, katalog vežbi, planovi (dani, vežbe, serije i ponavljanja), kopiranje plana drugom klijentu.
 - Unos treninga (workout logging): kilaža i ponavljanja po seriji, osećaj, komentar (`/treninzi`, `/serije`, `frontend/unos.html`).
 - Istorija klijenta po vežbi i PDF plana.
+- Šta se radi danas: na unosu treninga sam se bira dan koji je klijentu na redu (`/planovi/{plan_id}/danas`).
 
 ## Sledeći korak
-1. Šta se radi danas: izabereš klijenta i vidiš koji dan plana mu je na redu (posle poslednjeg odrađenog treninga).
-2. Klijenti sami upisuju šta su uradili na treningu. Ovo zahteva prijavu (login), da svaki klijent vidi i menja samo svoje podatke.
+Klijenti sami upisuju šta su uradili na treningu. Ovo zahteva prijavu (login), da svaki klijent vidi i menja samo svoje podatke. Redosled:
+1. Tabela korisnika (`Korisnik`: korisničko ime, heš lozinke, uloga trener/klijent, veza sa klijentom).
+2. Bezbedno čuvanje lozinke (heš).
+3. Prijava (token).
+4. Zaštita endpointa: trener sme sve, klijent samo svoje.
+5. Frontend: stranica za prijavu i unos treninga za klijenta.
 
 ## Ideje za kasnije (ne raditi sada)
 - Slike mašina u teretani i njihova lokacija (teretana ima više spratova).

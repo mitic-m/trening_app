@@ -459,6 +459,9 @@ def obrisi_klijenta(klijent_id: int, db: Session = Depends(get_db)):
     for plan in planovi:
         obrisi_plan_sa_sadrzajem(db, plan)
 
+    # Ako klijent ima nalog za prijavu, briše se i nalog
+    db.query(models.Korisnik).filter(models.Korisnik.klijent_id == klijent_id).delete()
+
     db.delete(klijent)
     db.commit()
     return {"poruka": "Klijent i svi njegovi podaci obrisani"}

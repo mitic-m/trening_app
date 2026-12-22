@@ -14,6 +14,21 @@ class Klijent(Base):
     datum_rodjenja: Mapped[date] = mapped_column(Date)
 
 
+class Korisnik(Base):
+    """Nalog za prijavu u aplikaciju: trener ili klijent."""
+
+    __tablename__ = "korisnici"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    korisnicko_ime: Mapped[str] = mapped_column(String(50), unique=True)
+    lozinka_hes: Mapped[str] = mapped_column(String(255))
+    uloga: Mapped[str] = mapped_column(String(20))  # "trener" ili "klijent"
+    # Samo nalog klijenta je vezan za klijenta; trener nema klijent_id
+    klijent_id: Mapped[int | None] = mapped_column(
+        ForeignKey("klijenti.id"), unique=True, default=None
+    )
+
+
 class Vezba(Base):
     __tablename__ = "vezbe"
 
