@@ -1,9 +1,10 @@
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.responses import Response
+from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import Session
 
-from bezbednost import napravi_hes
+from bezbednost import napravi_hes, napravi_token, procitaj_token, proveri_lozinku
 from database import Base, engine, SessionLocal
 from pdf_izvestaj import napravi_pdf
 import models
@@ -20,6 +21,29 @@ def get_db():
         yield db
     finally:
         db.close()
+
+
+# Govori FastAPI-ju da token stiže u zaglavlju "Authorization: Bearer <token>"
+# i da se dobija na adresi /prijava (zbog toga radi dugme Authorize u /docs)
+oauth2_sema = OAuth2PasswordBearer(tokenUrl="prijava")
+
+
+def trenutni_korisnik(
+    token: str = Depends(oauth2_sema), db: Session = Depends(get_db)
+) -> models.Korisnik:
+    """Iz tokena pronalazi ko šalje zahtev. Ako token ne valja, vraća grešku 401."""
+    greska = HTTPException(
+        status_code=401,
+        detail="Niste prijavljeni ili je prijava istekla",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+    korisnik_id = procitaj_token(token)
+    if korisnik_id is None:
+        raise greska
+    korisnik = db.get(models.Korisnik, korisnik_id)
+    if korisnik is None:  # npr. nalog je obrisan posle prijave
+        raise greska
+    return korisnik
 
 
 @app.get("/")
@@ -509,5 +533,28 @@ def napravi_nalog(podaci: schemas.KorisnikCreate, db: Session = Depends(get_db))
 @app.get("/korisnici", response_model=list[schemas.KorisnikOut])
 def svi_nalozi(db: Session = Depends(get_db)):
     return db.query(models.Korisnik).all()
+
+
+@app.post("/prijava", response_model=schemas.Token)
+def prijava(forma: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
+    korisnik = (
+        db.query(models.Korisnik)
+        .filter(models.Korisnik.korisnicko_ime == forma.username)
+        .first()
+    )
+    # Ista poruka za pogrešno ime i pogrešnu lozinku, da se ne otkrije koja imena postoje
+    if korisnik is None or not proveri_lozinku(forma.password, korisnik.lozinka_hes):
+        raise HTTPException(
+            status_code=401,
+            detail="Pogrešno korisničko ime ili lozinka",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    token = napravi_token(korisnik.id, korisnik.uloga)
+    return {"access_token": token, "token_type": "bearer"}
+
+
+@app.get("/ja", response_model=schemas.KorisnikOut)
+def ko_sam_ja(korisnik: models.Korisnik = Depends(trenutni_korisnik)):
+    return korisnik
 
 app.mount("/app", StaticFiles(directory="frontend", html=True), name="frontend")
