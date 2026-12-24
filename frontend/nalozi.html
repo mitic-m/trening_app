@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="sr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Nalozi klijenata</title>
+  <style>
+    body { font-family: Arial, sans-serif; max-width: 600px; margin: 20px auto; padding: 0 12px; }
+    label { display: block; margin: 12px 0 4px; font-weight: bold; }
+    select, input { width: 100%; padding: 8px; font-size: 16px; box-sizing: border-box; }
+    button { padding: 10px 14px; font-size: 16px; cursor: pointer; margin-top: 16px; }
+    li { margin: 8px 0; }
+  </style>
+</head>
+<body>
+  <p><a href="/app/">&larr; Nazad</a></p>
+  <h1>Nalozi klijenata</h1>
+
+  <h2>Novi nalog</h2>
+  <form id="forma">
+    <label for="klijent">Klijent (samo oni koji još nemaju nalog)</label>
+    <select id="klijent" required></select>
+
+    <label for="ime">Korisničko ime (bar 3 znaka)</label>
+    <input id="ime" minlength="3" maxlength="50" autocomplete="off" required>
+
+    <label for="lozinka">Lozinka (bar 8 znakova)</label>
+    <input id="lozinka" minlength="8" autocomplete="off" required>
+
+    <button>Napravi nalog</button>
+  </form>
+  <p id="poruka"></p>
+
+  <h2>Postojeći nalozi</h2>
+  <ul id="nalozi"></ul>
+
+  <script src="/app/prijava.js"></script>
+  <script>
+    const $ = (id) => document.getElementById(id);
+
+    async function ucitaj() {
+      const klijenti = await (await api("/klijenti")).json();
+      const nalozi = await (await api("/korisnici")).json();
+      const imeKlijenta = (k) => `${k.ime} ${k.prezime}`;
+
+      // U listu idu samo klijenti koji još nemaju nalog
+      $("klijent").innerHTML = "";
+      for (const k of klijenti) {
+        if (nalozi.some((n) => n.klijent_id === k.id)) continue;
+        const opcija = document.createElement("option");
+        opcija.value = k.id;
+        opcija.textContent = imeKlijenta(k);
+        $("klijent").appendChild(opcija);
+      }
+
+      $("nalozi").innerHTML = "";
+      for (const n of nalozi) {
+        const klijent = klijenti.find((k) => k.id === n.klijent_id);
+        const li = document.createElement("li");
+        li.textContent = `${n.korisnicko_ime}: ${klijent ? imeKlijenta(klijent) : n.uloga}`;
+        $("nalozi").appendChild(li);
+      }
+    }
+
+    $("forma").onsubmit = async (dogadjaj) => {
+      dogadjaj.preventDefault();
+      const ime = $("ime").value.trim();
+      const odgovor = await api("/korisnici", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          korisnicko_ime: ime,
+          lozinka: $("lozinka").value,
+          uloga: "klijent",
+          klijent_id: Number($("klijent").value),
+        }),
+      });
+      if (!odgovor.ok) {
+        // Naše greške su običan tekst, a Pydantic šalje listu
+        const { detail } = await odgovor.json();
+        $("poruka").textContent =
+          "Greška: " + (typeof detail === "string" ? detail : "proveri dužinu imena i lozinke.");
+        return;
+      }
+      $("poruka").textContent = `Nalog „${ime}“ je napravljen. Pošalji klijentu ime i lozinku.`;
+      $("ime").value = "";
+      $("lozinka").value = "";
+      await ucitaj();
+    };
+
+    samoZaTrenera().then(ucitaj);
+  </script>
+</body>
+</html>

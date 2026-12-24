@@ -19,8 +19,10 @@
   <p><a href="/app/">&larr; Nazad</a></p>
   <h1>Istorija treninga</h1>
 
-  <label for="klijent">Klijent</label>
-  <select id="klijent" onchange="ucitajTreninge()"></select>
+  <div data-uloga="trener" hidden>
+    <label for="klijent">Klijent</label>
+    <select id="klijent" onchange="ucitajTreninge()"></select>
+  </div>
 
   <div id="treninzi"></div>
 

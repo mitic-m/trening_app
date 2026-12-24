@@ -38,3 +38,26 @@ async function otvoriPdf(planId) {
   if (prozor) prozor.location = adresa;
   else location.href = adresa;
 }
+
+// Ko je prijavljen (uloga i klijent_id). Server se pita samo jednom po stranici.
+const prijavljen = localStorage.getItem("token")
+  ? api("/ja").then((odgovor) => odgovor.json())
+  : new Promise(() => {});
+
+// Delovi stranice označeni sa data-uloga="trener" ili "klijent" su na početku
+// sakriveni (hidden), a ovde se prikažu samo onoj ulozi kojoj su namenjeni.
+// To je samo zbog preglednosti: podatke štiti server, ne sakrivanje dugmadi.
+prijavljen.then((korisnik) => {
+  for (const deo of document.querySelectorAll("[data-uloga]")) {
+    deo.hidden = deo.dataset.uloga !== korisnik.uloga;
+  }
+});
+
+// Za trenerske stranice: klijenta vraća na početnu
+async function samoZaTrenera() {
+  const korisnik = await prijavljen;
+  if (korisnik.uloga !== "trener") {
+    location.href = "/app/";
+    return new Promise(() => {});
+  }
+}

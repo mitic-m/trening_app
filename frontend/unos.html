@@ -20,8 +20,10 @@
   <p><a href="/app/">&larr; Nazad</a></p>
   <h1>Unos treninga</h1>
 
-  <label for="klijent">Klijent</label>
-  <select id="klijent" onchange="ucitajPlanove()"></select>
+  <div data-uloga="trener" hidden>
+    <label for="klijent">Klijent</label>
+    <select id="klijent" onchange="ucitajPlanove()"></select>
+  </div>
 
   <label for="plan">Plan</label>
   <select id="plan" onchange="ucitajPlan()"></select>
@@ -32,12 +34,12 @@
   <label for="datum">Datum</label>
   <input type="date" id="datum">
 
-  <label for="pri-dolasku">Kako je došao na trening (1 do 5)</label>
+  <label for="pri-dolasku"><span data-uloga="trener" hidden>Kako je došao na trening</span><span data-uloga="klijent" hidden>Kako si došao/la na trening</span> (1 do 5)</label>
   <input type="number" id="pri-dolasku" min="1" max="5">
 
   <div id="vezbe"></div>
 
-  <label for="tokom">Kako se osećao tokom treninga (1 do 5)</label>
+  <label for="tokom"><span data-uloga="trener" hidden>Kako se osećao tokom treninga</span><span data-uloga="klijent" hidden>Kako si se osećao/la tokom treninga</span> (1 do 5)</label>
   <input type="number" id="tokom" min="1" max="5">
 
   <label for="komentar">Komentar (nije obavezan)</label>
@@ -97,7 +99,7 @@
       const dan = await odgovor.json();
       $("dan").value = dan.id;
       const opcija = $("dan").selectedOptions[0];
-      if (opcija) opcija.textContent += " (na redu danas)";
+      if (opcija) opcija.textContent += " (na redu)";
     }
 
     async function prikaziVezbe() {
@@ -218,7 +220,7 @@
       $("pri-dolasku").value = "";
       $("tokom").value = "";
       $("komentar").value = "";
-      await prikaziVezbe();
+      await ucitajPlan();  // ponovo pita server, pa bude izabran sledeći dan
     }
 
     $("datum").value = new Date().toISOString().slice(0, 10);

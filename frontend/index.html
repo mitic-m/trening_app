@@ -12,12 +12,14 @@
   </style>
 </head>
 <body>
-  <h1>Klijenti</h1>
+  <h1 data-uloga="trener" hidden>Klijenti</h1>
+  <h1 data-uloga="klijent" hidden>Moji treninzi</h1>
     <p><a href="/app/unos.html">Unos treninga</a></p>
     <p><a href="/app/istorija.html">Istorija treninga</a></p>
-    <p><a href="/app/plan.html">Planovi</a></p>
+    <p data-uloga="trener" hidden><a href="/app/plan.html">Planovi</a></p>
+    <p data-uloga="trener" hidden><a href="/app/nalozi.html">Nalozi klijenata</a></p>
     <p><button onclick="odjava()">Odjavi se</button></p>
-  <ul id="klijenti"></ul>
+  <ul id="klijenti" data-uloga="trener" hidden></ul>
 
   <h2 id="naslov-planova"></h2>
   <ul id="planovi"></ul>
@@ -37,6 +39,10 @@
         li.onclick = () => prikaziPlanove(k);
         lista.appendChild(li);
       }
+
+      // Klijent od servera dobija samo sebe, pa mu odmah prikažemo njegove planove
+      const korisnik = await prijavljen;
+      if (korisnik.uloga === "klijent" && klijenti.length) prikaziPlanove(klijenti[0]);
     }
 
     async function prikaziPlanove(klijent) {

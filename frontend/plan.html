@@ -356,8 +356,10 @@
       await ucitajKlijente();
     }
 
-    ucitajKlijente();
-    ucitajVezbe();
+    samoZaTrenera().then(() => {
+      ucitajKlijente();
+      ucitajVezbe();
+    });
   </script>
 </body>
 </html>
