@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="sr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pregled klijenta</title>
+  <style>
+    body { font-family: Arial, sans-serif; max-width: 600px; margin: 20px auto; padding: 0 12px; }
+    h2 { margin-top: 28px; border-top: 1px solid #ccc; padding-top: 16px; }
+    details { border: 1px solid #ccc; border-radius: 8px; padding: 12px; margin: 12px 0; }
+    summary { cursor: pointer; font-weight: bold; }
+    ul { margin: 4px 0 12px; }
+    .dan { margin-top: 12px; }
+    .na-redu { background: #15803d; color: white; border-radius: 4px; padding: 2px 6px; font-size: 13px; }
+    .dugme { display: inline-block; padding: 10px 14px; margin: 8px 8px 0 0; font-size: 16px;
+             border: 1px solid #767676; border-radius: 4px; background: #efefef; color: black;
+             text-decoration: none; cursor: pointer; }
+    .glavno { background: #1a56db; border-color: #1a56db; color: white; }
+  </style>
+</head>
+<body>
+  <p><a href="/app/">&larr; Nazad</a></p>
+  <h1 id="ime"></h1>
+  <p id="osnovno"></p>
+
+  <h2>Planovi</h2>
+  <div id="planovi"></div>
+
+  <h2>Poslednji treninzi</h2>
+  <div id="treninzi"></div>
+
+  <script src="/app/prijava.js"></script>
+  <script>
+    const $ = (id) => document.getElementById(id);
+
+    // Broj klijenta je u adresi stranice, npr. klijent.html?id=2
+    const klijentId = Number(new URLSearchParams(location.search).get("id"));
+
+    async function dohvati(url) {
+      const odgovor = await api(url);
+      return odgovor.ok ? odgovor.json() : null;
+    }
+
+    // Pravi HTML element sa tekstom (i klasom, ako je zadata)
+    function element(vrsta, tekst, klasa) {
+      const e = document.createElement(vrsta);
+      e.textContent = tekst;
+      if (klasa) e.className = klasa;
+      return e;
+    }
+
+    function link(tekst, adresa, klasa = "dugme") {
+      const a = element("a", tekst, klasa);
+      a.href = adresa;
+      return a;
+    }
+
+    function godine(datumRodjenja) {
+      const [g, m, d] = datumRodjenja.split("-").map(Number);
+      const danas = new Date();
+      // Ako ove godine još nije bio rođendan, oduzmi jednu
+      const imaoRodjendan =
+        danas.getMonth() + 1 > m || (danas.getMonth() + 1 === m && danas.getDate() >= d);
+      return danas.getFullYear() - g - (imaoRodjendan ? 0 : 1);
+    }
+
+    function prikaziPlan(plan, danNaRedu, otvoren) {
+      const kutija = document.createElement("details");
+      kutija.open = otvoren;
+      kutija.appendChild(element("summary", plan.naziv));
+
+      for (const dan of plan.dani) {
+        const naslov = element("div", dan.naziv + " ", "dan");
+        if (danNaRedu && dan.id === danNaRedu.id) {
+          naslov.appendChild(element("span", "na redu", "na-redu"));
+        }
+        const lista = document.createElement("ul");
+        for (const v of dan.vezbe) {
+          lista.appendChild(element("li", `${v.vezba.naziv}: ${v.serije} x ${v.ponavljanja}`));
+        }
+        kutija.append(naslov, lista);
+      }
+      if (plan.dani.length === 0) kutija.appendChild(element("p", "Plan još nema dane."));
+
+      const adresa = `klijent=${klijentId}&plan=${plan.id}`;
+      const pdf = element("button", "PDF", "dugme");
+      pdf.onclick = () => otvoriPdf(plan.id);
+      if (plan.dani.length) {
+        kutija.appendChild(link("Upiši trening", `/app/unos.html?${adresa}`, "dugme glavno"));
+      }
+      kutija.append(link("Izmeni plan", `/app/plan.html?${adresa}`), pdf);
+      return kutija;
+    }
+
+    function prikaziTrening(trening, nazivDana) {
+      const kutija = document.createElement("details");
+      kutija.appendChild(element("summary",
+        `${trening.datum}  |  ${nazivDana}  |  dolazak: ${trening.osecaj_pri_dolasku}/5, tokom: ${trening.osecaj_tokom}/5`));
+
+      // Vežbe i kilaže se učitaju tek kad se trening prvi put otvori
+      kutija.addEventListener("toggle", async () => {
+        const t = await dohvati(`/treninzi/${trening.id}`);
+        if (t.vezbe.length === 0) kutija.appendChild(element("p", "Nema upisanih serija."));
+        for (const stavka of t.vezbe) {
+          const serije = stavka.serije.map((s) => `${s.kilaza} kg x ${s.ponavljanja}`).join(", ");
+          kutija.appendChild(element("p", `${stavka.vezba.naziv}: ${serije}`));
+        }
+        if (t.komentar) kutija.appendChild(element("em", `Komentar: ${t.komentar}`));
+      }, { once: true });
+      return kutija;
+    }
+
+    async function ucitaj() {
+      const klijenti = await dohvati("/klijenti");
+      const klijent = klijenti.find((k) => k.id === klijentId);
+      if (!klijent) {
+        $("ime").textContent = "Klijent ne postoji";
+        return;
+      }
+
+      const nalozi = await dohvati("/korisnici");
+      const nalog = nalozi.find((n) => n.klijent_id === klijentId);
+      $("ime").textContent = `${klijent.ime} ${klijent.prezime}`;
+      document.title = $("ime").textContent;
+      $("osnovno").textContent = `Godine: ${godine(klijent.datum_rodjenja)}  |  ` +
+        (nalog ? `Nalog: ${nalog.korisnicko_ime}` : "Nema nalog");
+      if (!nalog) $("osnovno").append(" ", link("Napravi nalog", "/app/klijenti.html", ""));
+
+      // Najnoviji plan je prvi i otvoren, stariji su skupljeni
+      const planovi = await dohvati(`/klijenti/${klijentId}/planovi`);
+      planovi.sort((a, b) => b.id - a.id);
+      const naziviDana = {};
+      for (const [i, p] of planovi.entries()) {
+        const plan = await dohvati(`/planovi/${p.id}`);
+        const danNaRedu = plan.dani.length ? await dohvati(`/planovi/${p.id}/danas`) : null;
+        for (const dan of plan.dani) naziviDana[dan.id] = dan.naziv;
+        $("planovi").appendChild(prikaziPlan(plan, danNaRedu, i === 0));
+      }
+      if (planovi.length === 0) {
+        $("planovi").append(
+          element("p", "Još nema plan."),
+          link("Dodeli ili napravi plan", `/app/plan.html?klijent=${klijentId}`)
+        );
+      }
+
+      const treninzi = await dohvati(`/klijenti/${klijentId}/treninzi`);
+      if (treninzi.length === 0) $("treninzi").textContent = "Još nema upisanih treninga.";
+      for (const t of treninzi.slice(0, 5)) {
+        $("treninzi").appendChild(prikaziTrening(t, naziviDana[t.dan_id]));
+      }
+      if (treninzi.length > 5) {
+        $("treninzi").appendChild(
+          link(`Svi treninzi (${treninzi.length})`, `/app/istorija.html?klijent=${klijentId}`)
+        );
+      }
+    }
+
+    samoZaTrenera().then(ucitaj);
+  </script>
+</body>
+</html>

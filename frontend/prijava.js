@@ -61,3 +61,11 @@ async function samoZaTrenera() {
     return new Promise(() => {});
   }
 }
+
+// Ako u adresi piše npr. ?klijent=2, u listi sa id-jem "klijent" izabere stavku 2.
+// Tako stranica klijenta otvara unos ili plan sa već izabranim klijentom.
+function izaberiIzAdrese(idSelekta) {
+  const vrednost = new URLSearchParams(location.search).get(idSelekta);
+  const lista = document.getElementById(idSelekta);
+  if ([...lista.options].some((o) => o.value === vrednost)) lista.value = vrednost;
+}

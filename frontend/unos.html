@@ -74,6 +74,7 @@
     async function ucitajKlijente() {
       const klijenti = await dohvati("/klijenti");
       popuni("klijent", klijenti, (k) => `${k.ime} ${k.prezime}`);
+      izaberiIzAdrese("klijent");
       await ucitajPlanove();
     }
 
@@ -81,6 +82,7 @@
       const klijentId = $("klijent").value;
       const planovi = klijentId ? await dohvati(`/klijenti/${klijentId}/planovi`) : [];
       popuni("plan", planovi, (p) => p.naziv);
+      izaberiIzAdrese("plan");
       await ucitajPlan();
     }
 

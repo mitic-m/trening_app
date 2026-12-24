@@ -172,7 +172,8 @@
 
         const kutija = document.createElement("div");
         kutija.className = "klijent";
-        const ime = document.createElement("strong");
+        const ime = document.createElement("a");  // vodi na pregled klijenta
+        ime.href = `/app/klijent.html?id=${k.id}`;
         ime.textContent = `${k.ime} ${k.prezime}`;
         const stanje = document.createElement("div");
         stanje.className = "nalog";

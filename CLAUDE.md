@@ -20,6 +20,7 @@
 - Unos treninga (workout logging): kilaža i ponavljanja po seriji, osećaj, komentar (`/treninzi`, `/serije`, `frontend/unos.html`).
 - Istorija klijenta po vežbi i PDF plana.
 - Šta se radi danas: na unosu treninga sam se bira dan koji je klijentu na redu (`/planovi/{plan_id}/danas`).
+- Pregled klijenta (`frontend/klijent.html?id=...`): godine, nalog, planovi sa danom na redu i poslednji treninzi. Unos, plan i istorija primaju `?klijent=` (i `?plan=`) da klijent bude već izabran.
 - Prijava i nalozi: trener sme sve, klijent sam upisuje treninge i vidi samo svoje podatke.
   - `bezbednost.py`: heš lozinke (pwdlib, Argon2) i JWT token (važi 24h). Tajni ključ je u `.tajni_kljuc` (pravi se sam, ne ide na git).
   - Klijente dodaje i briše trener na `frontend/klijenti.html`, gde im pravi i naloge (`POST /korisnici`). Bez prijave može samo prvi nalog trenera, dok nijedan ne postoji.

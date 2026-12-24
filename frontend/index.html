@@ -19,7 +19,7 @@
     <p><a href="/app/istorija.html">Istorija treninga</a></p>
     <p data-uloga="trener" hidden><a href="/app/plan.html">Planovi</a></p>
     <p><button onclick="odjava()">Odjavi se</button></p>
-  <h2 data-uloga="trener" hidden>Izaberi klijenta za njegove planove</h2>
+  <h2 data-uloga="trener" hidden>Izaberi klijenta</h2>
   <ul id="klijenti" data-uloga="trener" hidden></ul>
 
   <h2 id="naslov-planova"></h2>
@@ -37,7 +37,7 @@
         const li = document.createElement("li");
         li.textContent = `${k.ime} ${k.prezime}`;
         li.className = "klijent";
-        li.onclick = () => prikaziPlanove(k);
+        li.onclick = () => { location.href = `/app/klijent.html?id=${k.id}`; };
         lista.appendChild(li);
       }
 

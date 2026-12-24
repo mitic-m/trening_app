@@ -5,13 +5,17 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Planovi</title>
   <style>
-    body { font-family: Arial, sans-serif; max-width: 600px; margin: 20px auto; padding: 0 12px; }
+    body { font-family: Arial, sans-serif; max-width: 600px; margin: 20px auto; padding: 0 12px 60px; }
     h2 { margin-top: 28px; border-top: 1px solid #ccc; padding-top: 16px; }
     label { display: block; margin: 12px 0 4px; font-weight: bold; }
     select, input { width: 100%; padding: 8px; font-size: 16px; box-sizing: border-box; }
     .red { display: flex; gap: 8px; }
     button { padding: 10px 14px; font-size: 16px; cursor: pointer; margin-top: 8px; }
-    #poruka { color: #b91c1c; }
+    /* Traka na dnu ekrana, da se vidi gde god da je stranica skrolovana */
+    #poruka { position: fixed; left: 0; right: 0; bottom: 0; margin: 0; padding: 14px;
+              text-align: center; color: white; background: #b91c1c; }
+    #poruka.uspeh { background: #15803d; }
+    #poruka:empty { display: none; }
     #prikaz { background: #f3f4f6; border-radius: 8px; padding: 12px; }
     #prikaz ul { margin: 4px 0 12px; }
   </style>
@@ -19,7 +23,7 @@
 <body>
   <p><a href="/app/">&larr; Nazad</a></p>
   <h1>Planovi</h1>
-  <p id="poruka"></p>
+  <p id="poruka" role="status"></p>
 
   <h2>Plan</h2>
   <label for="klijent">Klijent</label>
@@ -27,18 +31,12 @@
   <p>Nema ga u listi? <a href="/app/klijenti.html">Dodaj novog klijenta</a></p>
 
   <label for="plan">Plan</label>
-  <select id="plan" onchange="prikaziPlan()"></select>
+  <select id="plan" onchange="izaberiPlan()"></select>
 
   <label for="plan-naziv">Novi plan za ovog klijenta</label>
   <input id="plan-naziv" placeholder="Naziv plana">
   <button onclick="noviPlan()">Napravi plan</button>
   <button onclick="obrisiPlan()">Obriši izabrani plan</button>
-
-  <h2>Kopiraj izabrani plan</h2>
-  <label for="klijent-cilj">Kopiraj za klijenta</label>
-  <select id="klijent-cilj"></select>
-  <input id="kopija-naziv" placeholder="Naziv kopije (nije obavezno)">
-  <button onclick="kopirajPlan()">Kopiraj plan</button>
 
   <h2>Dani</h2>
   <input id="dan-naziv" placeholder="Naziv dana (npr. Dan A, čučanj)">
@@ -72,6 +70,7 @@
     const $ = (id) => document.getElementById(id);
 
     let plan = null;   // ceo izabrani plan (dani, vežbe)
+    let klijenti = []; // svi klijenti, da uz plan piše čiji je
 
     async function dohvati(url) {
       const odgovor = await api(url);
@@ -95,13 +94,34 @@
       return api(url, opcije);
     }
 
-    // Vraća true ako je zahtev uspeo, a ako nije, ispisuje grešku na vrhu stranice.
+    // Crvena poruka (greška) ostaje do sledeće radnje.
+    function poruka(tekst) {
+      $("poruka").className = "";
+      $("poruka").textContent = tekst;
+    }
+
+    // Zelena poruka (uspelo je) nestaje posle 5 sekundi.
+    let tajmer;
+    function sacuvano(tekst) {
+      poruka(tekst);
+      $("poruka").className = "uspeh";
+      clearTimeout(tajmer);
+      tajmer = setTimeout(() => {
+        if ($("poruka").className === "uspeh") poruka("");
+      }, 5000);
+    }
+
+    function izabraniTekst(idSelekta) {
+      return $(idSelekta).selectedOptions[0].textContent;
+    }
+
+    // Vraća true ako je zahtev uspeo, a ako nije, ispisuje grešku.
     async function proveri(odgovor) {
       if (!odgovor.ok) {
-        $("poruka").textContent = "Greška: " + (await odgovor.text());
+        poruka("Greška: " + (await odgovor.text()));
         return false;
       }
-      $("poruka").textContent = "";
+      poruka("");
       return true;
     }
 
@@ -126,17 +146,71 @@
     }
 
     async function ucitajKlijente() {
-      const klijenti = await dohvati("/klijenti");
+      klijenti = await dohvati("/klijenti");
       popuni("klijent", klijenti, (k) => `${k.ime} ${k.prezime}`);
-      popuni("klijent-cilj", klijenti, (k) => `${k.ime} ${k.prezime}`);
+      izaberiIzAdrese("klijent");
       await ucitajPlanove();
+      izaberiIzAdrese("plan");
+      await prikaziPlan();
     }
 
+    // Lista "Plan" ima dve grupe: planove izabranog klijenta i planove ostalih
+    // klijenata. Kad se izabere tuđi plan, ovaj klijent dobija svoju kopiju.
     async function ucitajPlanove(izabran) {
-      const klijentId = $("klijent").value;
-      const planovi = klijentId ? await dohvati(`/klijenti/${klijentId}/planovi`) : [];
-      popuni("plan", planovi, (p) => p.naziv, izabran);
+      const klijentId = Number($("klijent").value);
+      const svi = klijentId ? await dohvati("/planovi") : [];
+      const njegovi = svi.filter((p) => p.klijent_id === klijentId);
+      const tudji = svi.filter((p) => p.klijent_id !== klijentId);
+
+      const sel = $("plan");
+      sel.innerHTML = "";
+      if (njegovi.length === 0) sel.add(new Option("Izaberi plan...", ""));
+      dodajGrupu(sel, "Planovi ovog klijenta", njegovi, (p) => new Option(p.naziv, p.id));
+      dodajGrupu(sel, "Dodeli postojeći plan (kopija)", tudji, (p) => {
+        const k = klijenti.find((k) => k.id === p.klijent_id);
+        return new Option(k ? `${p.naziv} (${k.ime} ${k.prezime})` : p.naziv, `kopija-${p.id}`);
+      });
+      sel.value = izabran ?? (njegovi.length ? njegovi[0].id : "");
       await prikaziPlan();
+    }
+
+    function dodajGrupu(sel, naslov, planovi, napraviOpciju) {
+      if (planovi.length === 0) return;
+      const grupa = document.createElement("optgroup");
+      grupa.label = naslov;
+      for (const p of planovi) grupa.appendChild(napraviOpciju(p));
+      sel.appendChild(grupa);
+    }
+
+    async function izaberiPlan() {
+      const opcija = $("plan").selectedOptions[0];
+      if (!opcija.value.startsWith("kopija-")) {
+        await prikaziPlan();
+        return;
+      }
+
+      // Izabran je plan drugog klijenta: pitamo za naziv, pa pravimo kopiju
+      const klijentId = Number($("klijent").value);
+      const ime = $("klijent").selectedOptions[0].textContent;
+      const prethodni = plan ? plan.id : "";
+      const izvorId = opcija.value.replace("kopija-", "");
+      const izvor = await dohvati(`/planovi/${izvorId}`);
+      const naziv = prompt(`${ime} dobija svoju kopiju ovog plana. Naziv plana:`, izvor.naziv);
+      if (naziv === null) {
+        $("plan").value = prethodni;  // odustao: vrati prethodni izbor
+        return;
+      }
+      const odgovor = await posalji(`/planovi/${izvorId}/kopiraj`, {
+        klijent_id: klijentId,
+        naziv: naziv.trim() || null,
+      });
+      if (!(await proveri(odgovor))) {
+        $("plan").value = prethodni;
+        return;
+      }
+      const novi = await odgovor.json();
+      await ucitajPlanove(novi.id);
+      sacuvano(`Sačuvano: ${izabraniTekst("klijent")} sada ima plan „${novi.naziv}“.`);
     }
 
     async function prikaziPlan(izabranDan) {
@@ -187,7 +261,7 @@
     async function noviPlan() {
       const naziv = $("plan-naziv").value.trim();
       if (!$("klijent").value || !naziv) {
-        $("poruka").textContent = "Izaberi klijenta i upiši naziv plana.";
+        poruka("Izaberi klijenta i upiši naziv plana.");
         return;
       }
       const odgovor = await posalji("/planovi", {
@@ -198,12 +272,13 @@
       const novi = await odgovor.json();
       $("plan-naziv").value = "";
       await ucitajPlanove(novi.id);
+      sacuvano(`Sačuvano: ${izabraniTekst("klijent")} sada ima plan „${novi.naziv}“.`);
     }
 
     async function noviDan() {
       const naziv = $("dan-naziv").value.trim();
       if (!plan || !naziv) {
-        $("poruka").textContent = "Izaberi plan i upiši naziv dana.";
+        poruka("Izaberi plan i upiši naziv dana.");
         return;
       }
       const odgovor = await posalji(`/planovi/${plan.id}/dani`, {
@@ -214,23 +289,7 @@
       const dan = await odgovor.json();
       $("dan-naziv").value = "";
       await prikaziPlan(dan.id);
-    }
-
-    async function kopirajPlan() {
-      if (!plan || !$("klijent-cilj").value) {
-        $("poruka").textContent = "Izaberi plan i klijenta za koga se kopira.";
-        return;
-      }
-      const naziv = $("kopija-naziv").value.trim();
-      const odgovor = await posalji(`/planovi/${plan.id}/kopiraj`, {
-        klijent_id: Number($("klijent-cilj").value),
-        naziv: naziv || null,
-      });
-      if (!(await proveri(odgovor))) return;
-      const novi = await odgovor.json();
-      $("kopija-naziv").value = "";
-      $("klijent").value = $("klijent-cilj").value;
-      await ucitajPlanove(novi.id);
+      sacuvano(`Sačuvano: dodat je dan „${dan.naziv}“.`);
     }
 
     async function dodajVezbuUDan() {
@@ -239,7 +298,7 @@
       const serije = parseInt($("serije").value);
       const ponavljanja = parseInt($("ponavljanja").value);
       if (!danId || !vezbaId || isNaN(serije) || isNaN(ponavljanja)) {
-        $("poruka").textContent = "Izaberi dan i vežbu, pa upiši serije i ponavljanja.";
+        poruka("Izaberi dan i vežbu, pa upiši serije i ponavljanja.");
         return;
       }
       const odgovor = await posalji(`/dani/${danId}/vezbe`, {
@@ -249,12 +308,13 @@
       });
       if (!(await proveri(odgovor))) return;
       await prikaziPlan(danId);
+      sacuvano(`Sačuvano: ${izabraniTekst("vezba")} ${serije} x ${ponavljanja}, dan „${izabraniTekst("dan")}“.`);
     }
 
     async function novaVezba() {
       const naziv = $("vezba-naziv").value.trim();
       if (!naziv) {
-        $("poruka").textContent = "Upiši naziv vežbe.";
+        poruka("Upiši naziv vežbe.");
         return;
       }
       const odgovor = await posalji("/vezbe", {
@@ -266,6 +326,7 @@
       $("vezba-naziv").value = "";
       $("vezba-grupa").value = "";
       await ucitajVezbe(vezba.id);
+      sacuvano(`Sačuvano: vežba „${vezba.naziv}“ je u katalogu.`);
     }
 
     async function promeniDan(dan) {
@@ -274,6 +335,7 @@
       const odgovor = await posaljiMetodom(`/dani/${dan.id}`, "PATCH", { naziv: naziv.trim() });
       if (!(await proveri(odgovor))) return;
       await prikaziPlan(dan.id);
+      sacuvano(`Sačuvano: dan se sada zove „${naziv.trim()}“.`);
     }
 
     async function obrisiDan(dan) {
@@ -281,6 +343,7 @@
       const odgovor = await posaljiMetodom(`/dani/${dan.id}`, "DELETE");
       if (!(await proveri(odgovor))) return;
       await prikaziPlan();
+      sacuvano(`Obrisan je dan „${dan.naziv}“.`);
     }
 
     async function promeniVezbu(stavka) {
@@ -291,7 +354,7 @@
       const s = parseInt(serije);
       const p = parseInt(ponavljanja);
       if (isNaN(s) || isNaN(p)) {
-        $("poruka").textContent = "Serije i ponavljanja moraju da budu brojevi.";
+        poruka("Serije i ponavljanja moraju da budu brojevi.");
         return;
       }
       const odgovor = await posaljiMetodom(`/vezbe-u-danu/${stavka.id}`, "PATCH", {
@@ -300,6 +363,7 @@
       });
       if (!(await proveri(odgovor))) return;
       await prikaziPlan($("dan").value);
+      sacuvano(`Sačuvano: ${stavka.vezba.naziv} ${s} x ${p}.`);
     }
 
     async function ukloniVezbu(stavka, danId) {
@@ -307,17 +371,20 @@
       const odgovor = await posaljiMetodom(`/vezbe-u-danu/${stavka.id}`, "DELETE");
       if (!(await proveri(odgovor))) return;
       await prikaziPlan(danId);
+      sacuvano(`Uklonjena je vežba ${stavka.vezba.naziv}.`);
     }
 
     async function obrisiPlan() {
       if (!plan) {
-        $("poruka").textContent = "Nema izabranog plana.";
+        poruka("Nema izabranog plana.");
         return;
       }
       if (!confirm(`Obrisati plan "${plan.naziv}" sa svim danima i vežbama?`)) return;
       const odgovor = await posaljiMetodom(`/planovi/${plan.id}`, "DELETE");
       if (!(await proveri(odgovor))) return;
+      const naziv = plan.naziv;
       await ucitajPlanove();
+      sacuvano(`Obrisan je plan „${naziv}“.`);
     }
 
     samoZaTrenera().then(() => {
