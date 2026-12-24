@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="sr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Klijenti</title>
+  <style>
+    body { font-family: Arial, sans-serif; max-width: 600px; margin: 20px auto; padding: 0 12px; }
+    label { display: block; margin: 12px 0 4px; font-weight: bold; }
+    input { width: 100%; padding: 8px; font-size: 16px; box-sizing: border-box; }
+    button { padding: 10px 14px; font-size: 16px; cursor: pointer; margin: 12px 8px 0 0; }
+    fieldset { margin: 16px 0 0; border: 1px solid #ccc; border-radius: 8px; }
+    .klijent { border: 1px solid #ccc; border-radius: 8px; padding: 12px; margin: 12px 0; }
+    .nalog { color: #555; margin-top: 4px; }
+    #poruka { font-weight: bold; }
+  </style>
+</head>
+<body>
+  <p><a href="/app/">&larr; Nazad</a></p>
+  <h1>Klijenti</h1>
+  <p id="poruka"></p>
+
+  <h2>Novi klijent</h2>
+  <form id="forma">
+    <label for="ime">Ime</label>
+    <input id="ime" autocomplete="off" required>
+
+    <label for="prezime">Prezime</label>
+    <input id="prezime" autocomplete="off" required>
+
+    <label for="rodjenje">Datum rođenja</label>
+    <input type="date" id="rodjenje" required>
+
+    <fieldset>
+      <legend>Nalog za prijavu (nije obavezno, može i kasnije)</legend>
+      <label for="korisnicko">Korisničko ime (izmisli ga, bar 3 znaka)</label>
+      <input id="korisnicko" minlength="3" maxlength="50" autocomplete="off">
+
+      <label for="lozinka">Lozinka (izmisli je, bar 8 znakova)</label>
+      <input id="lozinka" minlength="8" autocomplete="off">
+    </fieldset>
+
+    <button>Dodaj klijenta</button>
+  </form>
+
+  <h2>Svi klijenti</h2>
+  <div id="spisak"></div>
+
+  <script src="/app/prijava.js"></script>
+  <script>
+    const $ = (id) => document.getElementById(id);
+
+    function poruka(tekst) {
+      $("poruka").textContent = tekst;
+      $("poruka").scrollIntoView({ block: "center" });
+    }
+
+    // Šalje podatke serveru. Vraća { podaci } ako je uspelo, a { greska } ako nije.
+    async function posalji(url, metoda, telo) {
+      const odgovor = await api(url, {
+        method: metoda,
+        headers: { "Content-Type": "application/json" },
+        body: telo ? JSON.stringify(telo) : undefined,
+      });
+      const rezultat = await odgovor.json().catch(() => ({}));
+      if (odgovor.ok) return { podaci: rezultat };
+      // Naše greške su običan tekst, a Pydantic šalje listu
+      const { detail } = rezultat;
+      return { greska: typeof detail === "string" ? detail : "podaci nisu ispravno popunjeni" };
+    }
+
+    function napraviNalog(klijentId, korisnickoIme, lozinka) {
+      return posalji("/korisnici", "POST", {
+        korisnicko_ime: korisnickoIme,
+        lozinka: lozinka,
+        uloga: "klijent",
+        klijent_id: klijentId,
+      });
+    }
+
+    $("forma").onsubmit = async (dogadjaj) => {
+      dogadjaj.preventDefault();
+      const korisnicko = $("korisnicko").value.trim();
+      const lozinka = $("lozinka").value;
+      if (Boolean(korisnicko) !== Boolean(lozinka)) {
+        poruka("Za nalog upiši i korisničko ime i lozinku, ili oba ostavi prazna.");
+        return;
+      }
+
+      const klijent = await posalji("/klijenti", "POST", {
+        ime: $("ime").value.trim(),
+        prezime: $("prezime").value.trim(),
+        datum_rodjenja: $("rodjenje").value,
+      });
+      if (klijent.greska) {
+        poruka("Greška: " + klijent.greska);
+        return;
+      }
+
+      let tekst = "Klijent je dodat.";
+      if (korisnicko) {
+        const nalog = await napraviNalog(klijent.podaci.id, korisnicko, lozinka);
+        tekst = nalog.greska
+          ? `Klijent je dodat, ali nalog nije: ${nalog.greska}. Napravi ga iz spiska ispod.`
+          : `Klijent je dodat i ima nalog „${korisnicko}“. Pošalji mu ime i lozinku.`;
+      }
+      $("forma").reset();
+      await ucitaj();
+      poruka(tekst);
+    };
+
+    function dugme(tekst, akcija) {
+      const d = document.createElement("button");
+      d.type = "button";
+      d.textContent = tekst;
+      d.onclick = akcija;
+      return d;
+    }
+
+    function polje(opis, najmanje) {
+      const oznaka = document.createElement("label");
+      oznaka.textContent = opis;
+      const unos = document.createElement("input");
+      unos.minLength = najmanje;
+      unos.required = true;
+      unos.autocomplete = "off";
+      oznaka.appendChild(unos);
+      return { oznaka, unos };
+    }
+
+    // Mala forma koja se otvori ispod klijenta koji još nema nalog
+    function formaZaNalog(klijent) {
+      const forma = document.createElement("form");
+      const ime = polje("Korisničko ime (izmisli ga, bar 3 znaka)", 3);
+      const lozinka = polje("Lozinka (izmisli je, bar 8 znakova)", 8);
+      const sacuvaj = document.createElement("button");
+      sacuvaj.textContent = "Sačuvaj nalog";
+      forma.append(ime.oznaka, lozinka.oznaka, sacuvaj, dugme("Odustani", ucitaj));
+
+      forma.onsubmit = async (dogadjaj) => {
+        dogadjaj.preventDefault();
+        const korisnicko = ime.unos.value.trim();
+        const nalog = await napraviNalog(klijent.id, korisnicko, lozinka.unos.value);
+        if (nalog.greska) {
+          poruka("Greška: " + nalog.greska);
+          return;
+        }
+        await ucitaj();
+        poruka(`Nalog „${korisnicko}“ je napravljen. Pošalji klijentu ime i lozinku.`);
+      };
+      return forma;
+    }
+
+    async function obrisi(klijent) {
+      const ime = `${klijent.ime} ${klijent.prezime}`;
+      if (!confirm(`Obrisati klijenta "${ime}", njegov nalog i SVE njegove planove i treninge? Ovo ne može da se poništi.`)) return;
+      const rezultat = await posalji(`/klijenti/${klijent.id}`, "DELETE");
+      await ucitaj();
+      poruka(rezultat.greska ? "Greška: " + rezultat.greska : `Klijent ${ime} je obrisan.`);
+    }
+
+    async function ucitaj() {
+      const klijenti = await (await api("/klijenti")).json();
+      const nalozi = await (await api("/korisnici")).json();
+
+      const spisak = $("spisak");
+      spisak.innerHTML = "";
+      if (klijenti.length === 0) spisak.textContent = "Još nema klijenata.";
+
+      for (const k of klijenti) {
+        const nalog = nalozi.find((n) => n.klijent_id === k.id);
+
+        const kutija = document.createElement("div");
+        kutija.className = "klijent";
+        const ime = document.createElement("strong");
+        ime.textContent = `${k.ime} ${k.prezime}`;
+        const stanje = document.createElement("div");
+        stanje.className = "nalog";
+        stanje.textContent = nalog ? `Nalog: ${nalog.korisnicko_ime}` : "Nema nalog";
+        kutija.append(ime, stanje);
+
+        if (!nalog) {
+          const otvori = dugme("Napravi nalog", () => otvori.replaceWith(formaZaNalog(k)));
+          kutija.appendChild(otvori);
+        }
+        kutija.appendChild(dugme("Obriši klijenta", () => obrisi(k)));
+        spisak.appendChild(kutija);
+      }
+    }
+
+    samoZaTrenera().then(ucitaj);
+  </script>
+</body>
+</html>

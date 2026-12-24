@@ -22,7 +22,7 @@
 - Šta se radi danas: na unosu treninga sam se bira dan koji je klijentu na redu (`/planovi/{plan_id}/danas`).
 - Prijava i nalozi: trener sme sve, klijent sam upisuje treninge i vidi samo svoje podatke.
   - `bezbednost.py`: heš lozinke (pwdlib, Argon2) i JWT token (važi 24h). Tajni ključ je u `.tajni_kljuc` (pravi se sam, ne ide na git).
-  - Naloge pravi trener (`frontend/nalozi.html`, `POST /korisnici`). Bez prijave može samo prvi nalog trenera, dok nijedan ne postoji.
+  - Klijente dodaje i briše trener na `frontend/klijenti.html`, gde im pravi i naloge (`POST /korisnici`). Bez prijave može samo prvi nalog trenera, dok nijedan ne postoji.
 
 ## Pravila za kod
 - Svaki novi endpoint mora da ima zaštitu: `samo_trener`, ili `trenutni_korisnik` uz `proveri_pristup` / `nadji_plan` / `nadji_dan` / `nadji_trening` / `nadji_seriju`.

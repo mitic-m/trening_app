@@ -12,13 +12,14 @@
   </style>
 </head>
 <body>
-  <h1 data-uloga="trener" hidden>Klijenti</h1>
+  <h1 data-uloga="trener" hidden>Trening aplikacija</h1>
   <h1 data-uloga="klijent" hidden>Moji treninzi</h1>
+    <p data-uloga="trener" hidden><a href="/app/klijenti.html">Klijenti</a></p>
     <p><a href="/app/unos.html">Unos treninga</a></p>
     <p><a href="/app/istorija.html">Istorija treninga</a></p>
     <p data-uloga="trener" hidden><a href="/app/plan.html">Planovi</a></p>
-    <p data-uloga="trener" hidden><a href="/app/nalozi.html">Nalozi klijenata</a></p>
     <p><button onclick="odjava()">Odjavi se</button></p>
+  <h2 data-uloga="trener" hidden>Izaberi klijenta za njegove planove</h2>
   <ul id="klijenti" data-uloga="trener" hidden></ul>
 
   <h2 id="naslov-planova"></h2>

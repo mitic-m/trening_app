@@ -21,18 +21,10 @@
   <h1>Planovi</h1>
   <p id="poruka"></p>
 
-  <h2>Novi klijent</h2>
-  <div class="red">
-    <input id="ime" placeholder="Ime">
-    <input id="prezime" placeholder="Prezime">
-  </div>
-  <label for="rodjenje">Datum rođenja</label>
-  <input type="date" id="rodjenje">
-  <button onclick="noviKlijent()">Dodaj klijenta</button>
-
   <h2>Plan</h2>
   <label for="klijent">Klijent</label>
   <select id="klijent" onchange="ucitajPlanove()"></select>
+  <p>Nema ga u listi? <a href="/app/klijenti.html">Dodaj novog klijenta</a></p>
 
   <label for="plan">Plan</label>
   <select id="plan" onchange="prikaziPlan()"></select>
@@ -41,7 +33,6 @@
   <input id="plan-naziv" placeholder="Naziv plana">
   <button onclick="noviPlan()">Napravi plan</button>
   <button onclick="obrisiPlan()">Obriši izabrani plan</button>
-  <button onclick="obrisiKlijenta()">Obriši izabranog klijenta</button>
 
   <h2>Kopiraj izabrani plan</h2>
   <label for="klijent-cilj">Kopiraj za klijenta</label>
@@ -134,9 +125,9 @@
       if (izabran != null) sel.value = izabran;
     }
 
-    async function ucitajKlijente(izabran) {
+    async function ucitajKlijente() {
       const klijenti = await dohvati("/klijenti");
-      popuni("klijent", klijenti, (k) => `${k.ime} ${k.prezime}`, izabran);
+      popuni("klijent", klijenti, (k) => `${k.ime} ${k.prezime}`);
       popuni("klijent-cilj", klijenti, (k) => `${k.ime} ${k.prezime}`);
       await ucitajPlanove();
     }
@@ -191,20 +182,6 @@
     async function ucitajVezbe(izabrana) {
       const vezbe = await dohvati("/vezbe");
       popuni("vezba", vezbe, (v) => v.naziv, izabrana);
-    }
-
-    async function noviKlijent() {
-      const odgovor = await posalji("/klijenti", {
-        ime: $("ime").value.trim(),
-        prezime: $("prezime").value.trim(),
-        datum_rodjenja: $("rodjenje").value,
-      });
-      if (!(await proveri(odgovor))) return;
-      const klijent = await odgovor.json();
-      $("ime").value = "";
-      $("prezime").value = "";
-      $("rodjenje").value = "";
-      await ucitajKlijente(klijent.id);
     }
 
     async function noviPlan() {
@@ -341,19 +318,6 @@
       const odgovor = await posaljiMetodom(`/planovi/${plan.id}`, "DELETE");
       if (!(await proveri(odgovor))) return;
       await ucitajPlanove();
-    }
-
-    async function obrisiKlijenta() {
-      const sel = $("klijent");
-      if (!sel.value) {
-        $("poruka").textContent = "Nema izabranog klijenta.";
-        return;
-      }
-      const ime = sel.selectedOptions[0].textContent;
-      if (!confirm(`Obrisati klijenta "${ime}" i SVE njegove planove i treninge? Ovo ne može da se poništi.`)) return;
-      const odgovor = await posaljiMetodom(`/klijenti/${sel.value}`, "DELETE");
-      if (!(await proveri(odgovor))) return;
-      await ucitajKlijente();
     }
 
     samoZaTrenera().then(() => {
