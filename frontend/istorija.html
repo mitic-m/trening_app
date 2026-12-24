@@ -24,11 +24,12 @@
 
   <div id="treninzi"></div>
 
+  <script src="/app/prijava.js"></script>
   <script>
     const $ = (id) => document.getElementById(id);
 
     async function dohvati(url) {
-      const odgovor = await fetch(url);
+      const odgovor = await api(url);
       return odgovor.json();
     }
 

@@ -46,6 +46,7 @@
   <button id="sacuvaj" onclick="sacuvaj()">Sačuvaj trening</button>
   <p id="poruka"></p>
 
+  <script src="/app/prijava.js"></script>
   <script>
     const $ = (id) => document.getElementById(id);
 
@@ -53,7 +54,7 @@
     let serije = {};   // vezba_id -> lista serija koje smo upisali
 
     async function dohvati(url) {
-      const odgovor = await fetch(url);
+      const odgovor = await api(url);
       return odgovor.json();
     }
 
@@ -91,7 +92,7 @@
 
     // Pita server koji dan je klijentu na redu, izabere ga i označi
     async function izaberiDanNaRedu(planId) {
-      const odgovor = await fetch(`/planovi/${planId}/danas`);
+      const odgovor = await api(`/planovi/${planId}/danas`);
       if (!odgovor.ok) return;  // npr. plan još nema dane
       const dan = await odgovor.json();
       $("dan").value = dan.id;
@@ -170,7 +171,7 @@
     }
 
     async function posalji(url, podaci) {
-      return fetch(url, {
+      return api(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(podaci),

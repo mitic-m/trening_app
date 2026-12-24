@@ -16,14 +16,16 @@
     <p><a href="/app/unos.html">Unos treninga</a></p>
     <p><a href="/app/istorija.html">Istorija treninga</a></p>
     <p><a href="/app/plan.html">Planovi</a></p>
+    <p><button onclick="odjava()">Odjavi se</button></p>
   <ul id="klijenti"></ul>
 
   <h2 id="naslov-planova"></h2>
   <ul id="planovi"></ul>
 
+  <script src="/app/prijava.js"></script>
   <script>
     async function ucitajKlijente() {
-      const odgovor = await fetch("/klijenti");
+      const odgovor = await api("/klijenti");
       const klijenti = await odgovor.json();
 
       const lista = document.getElementById("klijenti");
@@ -38,7 +40,7 @@
     }
 
     async function prikaziPlanove(klijent) {
-      const odgovor = await fetch(`/klijenti/${klijent.id}/planovi`);
+      const odgovor = await api(`/klijenti/${klijent.id}/planovi`);
       const planovi = await odgovor.json();
 
       document.getElementById("naslov-planova").textContent =
@@ -51,8 +53,8 @@
         li.textContent = p.naziv + " ";
 
         const link = document.createElement("a");
-        link.href = `/planovi/${p.id}/pdf`;
-        link.target = "_blank";
+        link.href = "#";
+        link.onclick = (e) => { e.preventDefault(); otvoriPdf(p.id); };
         link.textContent = "(PDF)";
         li.appendChild(link);
 

@@ -35,20 +35,20 @@ if not _KLJUC_FAJL.exists():
 TAJNI_KLJUC = _KLJUC_FAJL.read_text().strip()
 
 
-def napravi_token(korisnik_id: int, uloga: str) -> str:
+def napravi_token(korisnik_id: int, korisnicko_ime: str) -> str:
     """Pravi potpisan token koji kaže ko je korisnik i do kada token važi."""
     podaci = {
         "sub": str(korisnik_id),  # "subject": na koga se token odnosi
-        "uloga": uloga,
+        "ime": korisnicko_ime,
         "exp": datetime.now(timezone.utc) + TRAJANJE_TOKENA,  # rok važenja
     }
     return jwt.encode(podaci, TAJNI_KLJUC, algorithm=ALGORITAM)
 
 
-def procitaj_token(token: str) -> int | None:
-    """Vraća id korisnika iz tokena, ili None ako je token lažan ili istekao."""
+def procitaj_token(token: str) -> tuple[int, str] | None:
+    """Vraća (id, korisničko ime) iz tokena, ili None ako je token lažan ili istekao."""
     try:
         podaci = jwt.decode(token, TAJNI_KLJUC, algorithms=[ALGORITAM])
-        return int(podaci["sub"])
+        return int(podaci["sub"]), podaci["ime"]
     except (jwt.InvalidTokenError, KeyError, ValueError):
         return None

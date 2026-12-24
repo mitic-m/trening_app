@@ -26,6 +26,8 @@ def get_db():
 # Govori FastAPI-ju da token stiže u zaglavlju "Authorization: Bearer <token>"
 # i da se dobija na adresi /prijava (zbog toga radi dugme Authorize u /docs)
 oauth2_sema = OAuth2PasswordBearer(tokenUrl="prijava")
+# Isto, ali ne prijavljuje grešku ako tokena nema (treba samo za prvi nalog)
+oauth2_neobavezno = OAuth2PasswordBearer(tokenUrl="prijava", auto_error=False)
 
 
 def trenutni_korisnik(
@@ -37,13 +39,65 @@ def trenutni_korisnik(
         detail="Niste prijavljeni ili je prijava istekla",
         headers={"WWW-Authenticate": "Bearer"},
     )
-    korisnik_id = procitaj_token(token)
-    if korisnik_id is None:
+    procitano = procitaj_token(token)
+    if procitano is None:
         raise greska
+    korisnik_id, korisnicko_ime = procitano
     korisnik = db.get(models.Korisnik, korisnik_id)
-    if korisnik is None:  # npr. nalog je obrisan posle prijave
+    # Nalog je možda obrisan posle prijave. Proverava se i ime, jer baza može
+    # isti id kasnije da dodeli novom nalogu.
+    if korisnik is None or korisnik.korisnicko_ime != korisnicko_ime:
         raise greska
     return korisnik
+
+
+def samo_trener(korisnik: models.Korisnik = Depends(trenutni_korisnik)) -> models.Korisnik:
+    """Propušta samo trenera. Prijavljen klijent dobija grešku 403 (nema dozvolu)."""
+    if korisnik.uloga != "trener":
+        raise HTTPException(status_code=403, detail="Ovo može samo trener")
+    return korisnik
+
+
+def proveri_pristup(korisnik: models.Korisnik, klijent_id: int):
+    """Trener sme do podataka svih klijenata, a klijent samo do svojih."""
+    if korisnik.uloga == "trener":
+        return
+    if korisnik.klijent_id != klijent_id:
+        raise HTTPException(status_code=403, detail="Nemate pristup ovim podacima")
+
+
+# Pronalaze plan, dan, trening ili seriju i odmah proveravaju čiji su
+
+def nadji_plan(db: Session, plan_id: int, korisnik: models.Korisnik) -> models.Plan:
+    plan = db.get(models.Plan, plan_id)
+    if plan is None:
+        raise HTTPException(status_code=404, detail="Plan ne postoji")
+    proveri_pristup(korisnik, plan.klijent_id)
+    return plan
+
+
+def nadji_dan(db: Session, dan_id: int, korisnik: models.Korisnik) -> models.DanPlana:
+    dan = db.get(models.DanPlana, dan_id)
+    if dan is None:
+        raise HTTPException(status_code=404, detail="Dan ne postoji")
+    proveri_pristup(korisnik, dan.plan.klijent_id)
+    return dan
+
+
+def nadji_trening(db: Session, trening_id: int, korisnik: models.Korisnik) -> models.Trening:
+    trening = db.get(models.Trening, trening_id)
+    if trening is None:
+        raise HTTPException(status_code=404, detail="Trening ne postoji")
+    proveri_pristup(korisnik, trening.klijent_id)
+    return trening
+
+
+def nadji_seriju(db: Session, serija_id: int, korisnik: models.Korisnik) -> models.SerijaTreninga:
+    serija = db.get(models.SerijaTreninga, serija_id)
+    if serija is None:
+        raise HTTPException(status_code=404, detail="Serija ne postoji")
+    proveri_pristup(korisnik, serija.trening.klijent_id)
+    return serija
 
 
 @app.get("/")
@@ -51,7 +105,7 @@ def pocetna():
     return {"poruka": "Aplikacija za trening radi!"}
 
 
-@app.post("/klijenti", response_model=schemas.KlijentOut)
+@app.post("/klijenti", response_model=schemas.KlijentOut, dependencies=[Depends(samo_trener)])
 def dodaj_klijenta(podaci: schemas.KlijentCreate, db: Session = Depends(get_db)):
     klijent = models.Klijent(**podaci.model_dump())
     db.add(klijent)
@@ -61,11 +115,17 @@ def dodaj_klijenta(podaci: schemas.KlijentCreate, db: Session = Depends(get_db))
 
 
 @app.get("/klijenti", response_model=list[schemas.KlijentOut])
-def svi_klijenti(db: Session = Depends(get_db)):
-    return db.query(models.Klijent).all()
+def svi_klijenti(
+    db: Session = Depends(get_db),
+    korisnik: models.Korisnik = Depends(trenutni_korisnik),
+):
+    upit = db.query(models.Klijent)
+    if korisnik.uloga != "trener":  # klijent u spisku vidi samo sebe
+        upit = upit.filter(models.Klijent.id == korisnik.klijent_id)
+    return upit.all()
 
 
-@app.post("/vezbe", response_model=schemas.VezbaOut)
+@app.post("/vezbe", response_model=schemas.VezbaOut, dependencies=[Depends(samo_trener)])
 def dodaj_vezbu(podaci: schemas.VezbaCreate, db: Session = Depends(get_db)):
     postoji = db.query(models.Vezba).filter(models.Vezba.naziv == podaci.naziv).first()
     if postoji:
@@ -77,12 +137,12 @@ def dodaj_vezbu(podaci: schemas.VezbaCreate, db: Session = Depends(get_db)):
     return vezba
 
 
-@app.get("/vezbe", response_model=list[schemas.VezbaOut])
+@app.get("/vezbe", response_model=list[schemas.VezbaOut], dependencies=[Depends(trenutni_korisnik)])
 def sve_vezbe(db: Session = Depends(get_db)):
     return db.query(models.Vezba).all()
 
 
-@app.delete("/vezbe/{vezba_id}")
+@app.delete("/vezbe/{vezba_id}", dependencies=[Depends(samo_trener)])
 def obrisi_vezbu(vezba_id: int, db: Session = Depends(get_db)):
     vezba = db.get(models.Vezba, vezba_id)
     if vezba is None:
@@ -92,7 +152,7 @@ def obrisi_vezbu(vezba_id: int, db: Session = Depends(get_db)):
     return {"poruka": "Vežba obrisana"}
 
 
-@app.post("/planovi", response_model=schemas.PlanOut)
+@app.post("/planovi", response_model=schemas.PlanOut, dependencies=[Depends(samo_trener)])
 def dodaj_plan(podaci: schemas.PlanCreate, db: Session = Depends(get_db)):
     klijent = db.get(models.Klijent, podaci.klijent_id)
     if klijent is None:
@@ -104,17 +164,22 @@ def dodaj_plan(podaci: schemas.PlanCreate, db: Session = Depends(get_db)):
     return plan
 
 
-@app.get("/planovi", response_model=list[schemas.PlanOut])
+@app.get("/planovi", response_model=list[schemas.PlanOut], dependencies=[Depends(samo_trener)])
 def svi_planovi(db: Session = Depends(get_db)):
     return db.query(models.Plan).all()
 
 
 @app.get("/klijenti/{klijent_id}/planovi", response_model=list[schemas.PlanOut])
-def planovi_klijenta(klijent_id: int, db: Session = Depends(get_db)):
+def planovi_klijenta(
+    klijent_id: int,
+    db: Session = Depends(get_db),
+    korisnik: models.Korisnik = Depends(trenutni_korisnik),
+):
+    proveri_pristup(korisnik, klijent_id)
     return db.query(models.Plan).filter(models.Plan.klijent_id == klijent_id).all()
 
 
-@app.post("/planovi/{plan_id}/dani", response_model=schemas.DanOut)
+@app.post("/planovi/{plan_id}/dani", response_model=schemas.DanOut, dependencies=[Depends(samo_trener)])
 def dodaj_dan(plan_id: int, podaci: schemas.DanCreate, db: Session = Depends(get_db)):
     plan = db.get(models.Plan, plan_id)
     if plan is None:
@@ -127,7 +192,12 @@ def dodaj_dan(plan_id: int, podaci: schemas.DanCreate, db: Session = Depends(get
 
 
 @app.get("/planovi/{plan_id}/dani", response_model=list[schemas.DanOut])
-def dani_plana(plan_id: int, db: Session = Depends(get_db)):
+def dani_plana(
+    plan_id: int,
+    db: Session = Depends(get_db),
+    korisnik: models.Korisnik = Depends(trenutni_korisnik),
+):
+    nadji_plan(db, plan_id, korisnik)
     return (
         db.query(models.DanPlana)
         .filter(models.DanPlana.plan_id == plan_id)
@@ -136,7 +206,7 @@ def dani_plana(plan_id: int, db: Session = Depends(get_db)):
     )
 
 
-@app.post("/dani/{dan_id}/vezbe", response_model=schemas.VezbaUDanuOut)
+@app.post("/dani/{dan_id}/vezbe", response_model=schemas.VezbaUDanuOut, dependencies=[Depends(samo_trener)])
 def dodaj_vezbu_u_dan(dan_id: int, podaci: schemas.VezbaUDanuCreate, db: Session = Depends(get_db)):
     if db.get(models.DanPlana, dan_id) is None:
         raise HTTPException(status_code=404, detail="Dan ne postoji")
@@ -150,23 +220,31 @@ def dodaj_vezbu_u_dan(dan_id: int, podaci: schemas.VezbaUDanuCreate, db: Session
 
 
 @app.get("/dani/{dan_id}/vezbe", response_model=list[schemas.VezbaUDanuOut])
-def vezbe_u_danu(dan_id: int, db: Session = Depends(get_db)):
+def vezbe_u_danu(
+    dan_id: int,
+    db: Session = Depends(get_db),
+    korisnik: models.Korisnik = Depends(trenutni_korisnik),
+):
+    nadji_dan(db, dan_id, korisnik)
     return db.query(models.VezbaUDanu).filter(models.VezbaUDanu.dan_id == dan_id).all()
 
 
 @app.get("/planovi/{plan_id}", response_model=schemas.PlanDetalj)
-def ceo_plan(plan_id: int, db: Session = Depends(get_db)):
-    plan = db.get(models.Plan, plan_id)
-    if plan is None:
-        raise HTTPException(status_code=404, detail="Plan ne postoji")
-    return plan
+def ceo_plan(
+    plan_id: int,
+    db: Session = Depends(get_db),
+    korisnik: models.Korisnik = Depends(trenutni_korisnik),
+):
+    return nadji_plan(db, plan_id, korisnik)
 
 
 @app.get("/planovi/{plan_id}/danas", response_model=schemas.DanDetalj)
-def dan_na_redu(plan_id: int, db: Session = Depends(get_db)):
-    plan = db.get(models.Plan, plan_id)
-    if plan is None:
-        raise HTTPException(status_code=404, detail="Plan ne postoji")
+def dan_na_redu(
+    plan_id: int,
+    db: Session = Depends(get_db),
+    korisnik: models.Korisnik = Depends(trenutni_korisnik),
+):
+    plan = nadji_plan(db, plan_id, korisnik)
     dani = plan.dani  # već poređani po redni_broj
     if not dani:
         raise HTTPException(status_code=404, detail="Plan nema nijedan dan")
@@ -192,11 +270,17 @@ def dan_na_redu(plan_id: int, db: Session = Depends(get_db)):
 
 
 @app.post("/treninzi", response_model=schemas.TreningOut)
-def dodaj_trening(podaci: schemas.TreningCreate, db: Session = Depends(get_db)):
+def dodaj_trening(
+    podaci: schemas.TreningCreate,
+    db: Session = Depends(get_db),
+    korisnik: models.Korisnik = Depends(trenutni_korisnik),
+):
+    proveri_pristup(korisnik, podaci.klijent_id)
     if db.get(models.Klijent, podaci.klijent_id) is None:
         raise HTTPException(status_code=404, detail="Klijent ne postoji")
-    if db.get(models.DanPlana, podaci.dan_id) is None:
-        raise HTTPException(status_code=404, detail="Dan ne postoji")
+    dan = nadji_dan(db, podaci.dan_id, korisnik)
+    if dan.plan.klijent_id != podaci.klijent_id:
+        raise HTTPException(status_code=400, detail="Dan nije iz plana ovog klijenta")
     trening = models.Trening(**podaci.model_dump())
     db.add(trening)
     db.commit()
@@ -205,7 +289,12 @@ def dodaj_trening(podaci: schemas.TreningCreate, db: Session = Depends(get_db)):
 
 
 @app.get("/klijenti/{klijent_id}/treninzi", response_model=list[schemas.TreningOut])
-def treninzi_klijenta(klijent_id: int, db: Session = Depends(get_db)):
+def treninzi_klijenta(
+    klijent_id: int,
+    db: Session = Depends(get_db),
+    korisnik: models.Korisnik = Depends(trenutni_korisnik),
+):
+    proveri_pristup(korisnik, klijent_id)
     return (
         db.query(models.Trening)
         .filter(models.Trening.klijent_id == klijent_id)
@@ -215,9 +304,12 @@ def treninzi_klijenta(klijent_id: int, db: Session = Depends(get_db)):
 
 
 @app.post("/treninzi/{trening_id}/serije", response_model=schemas.SerijaOut)
-def dodaj_seriju(trening_id: int, podaci: schemas.SerijaCreate, db: Session = Depends(get_db)):
-    if db.get(models.Trening, trening_id) is None:
-        raise HTTPException(status_code=404, detail="Trening ne postoji")
+def dodaj_seriju(
+    trening_id: int, podaci: schemas.SerijaCreate,
+    db: Session = Depends(get_db),
+    korisnik: models.Korisnik = Depends(trenutni_korisnik),
+):
+    nadji_trening(db, trening_id, korisnik)
     if db.get(models.Vezba, podaci.vezba_id) is None:
         raise HTTPException(status_code=404, detail="Vežba ne postoji")
     serija = models.SerijaTreninga(trening_id=trening_id, **podaci.model_dump())
@@ -228,7 +320,12 @@ def dodaj_seriju(trening_id: int, podaci: schemas.SerijaCreate, db: Session = De
 
 
 @app.get("/treninzi/{trening_id}/serije", response_model=list[schemas.SerijaOut])
-def serije_treninga(trening_id: int, db: Session = Depends(get_db)):
+def serije_treninga(
+    trening_id: int,
+    db: Session = Depends(get_db),
+    korisnik: models.Korisnik = Depends(trenutni_korisnik),
+):
+    nadji_trening(db, trening_id, korisnik)
     return (
         db.query(models.SerijaTreninga)
         .filter(models.SerijaTreninga.trening_id == trening_id)
@@ -238,10 +335,12 @@ def serije_treninga(trening_id: int, db: Session = Depends(get_db)):
 
 
 @app.get("/treninzi/{trening_id}", response_model=schemas.TreningGrupisan)
-def ceo_trening(trening_id: int, db: Session = Depends(get_db)):
-    trening = db.get(models.Trening, trening_id)
-    if trening is None:
-        raise HTTPException(status_code=404, detail="Trening ne postoji")
+def ceo_trening(
+    trening_id: int,
+    db: Session = Depends(get_db),
+    korisnik: models.Korisnik = Depends(trenutni_korisnik),
+):
+    trening = nadji_trening(db, trening_id, korisnik)
 
     grupe = {}
     for serija in trening.serije:
@@ -254,7 +353,12 @@ def ceo_trening(trening_id: int, db: Session = Depends(get_db)):
 
 
 @app.get("/klijenti/{klijent_id}/istorija/{vezba_id}", response_model=schemas.IstorijaVezbe)
-def istorija_vezbe(klijent_id: int, vezba_id: int, limit: int = 5, db: Session = Depends(get_db)):
+def istorija_vezbe(
+    klijent_id: int, vezba_id: int, limit: int = 5,
+    db: Session = Depends(get_db),
+    korisnik: models.Korisnik = Depends(trenutni_korisnik),
+):
+    proveri_pristup(korisnik, klijent_id)
     if db.get(models.Klijent, klijent_id) is None:
         raise HTTPException(status_code=404, detail="Klijent ne postoji")
     vezba = db.get(models.Vezba, vezba_id)
@@ -283,10 +387,12 @@ def istorija_vezbe(klijent_id: int, vezba_id: int, limit: int = 5, db: Session =
 
 
 @app.get("/planovi/{plan_id}/pdf")
-def plan_pdf(plan_id: int, db: Session = Depends(get_db)):
-    plan = db.get(models.Plan, plan_id)
-    if plan is None:
-        raise HTTPException(status_code=404, detail="Plan ne postoji")
+def plan_pdf(
+    plan_id: int,
+    db: Session = Depends(get_db),
+    korisnik: models.Korisnik = Depends(trenutni_korisnik),
+):
+    plan = nadji_plan(db, plan_id, korisnik)
     klijent = db.get(models.Klijent, plan.klijent_id)
     sadrzaj = napravi_pdf(plan, klijent)
     return Response(
@@ -301,7 +407,7 @@ def primeni_izmene(objekat, podaci):
         setattr(objekat, polje, vrednost)
 
 
-@app.patch("/klijenti/{klijent_id}", response_model=schemas.KlijentOut)
+@app.patch("/klijenti/{klijent_id}", response_model=schemas.KlijentOut, dependencies=[Depends(samo_trener)])
 def izmeni_klijenta(klijent_id: int, podaci: schemas.KlijentUpdate, db: Session = Depends(get_db)):
     klijent = db.get(models.Klijent, klijent_id)
     if klijent is None:
@@ -312,7 +418,7 @@ def izmeni_klijenta(klijent_id: int, podaci: schemas.KlijentUpdate, db: Session 
     return klijent
 
 
-@app.patch("/planovi/{plan_id}", response_model=schemas.PlanOut)
+@app.patch("/planovi/{plan_id}", response_model=schemas.PlanOut, dependencies=[Depends(samo_trener)])
 def izmeni_plan(plan_id: int, podaci: schemas.PlanUpdate, db: Session = Depends(get_db)):
     plan = db.get(models.Plan, plan_id)
     if plan is None:
@@ -324,10 +430,12 @@ def izmeni_plan(plan_id: int, podaci: schemas.PlanUpdate, db: Session = Depends(
 
 
 @app.patch("/treninzi/{trening_id}", response_model=schemas.TreningOut)
-def izmeni_trening(trening_id: int, podaci: schemas.TreningUpdate, db: Session = Depends(get_db)):
-    trening = db.get(models.Trening, trening_id)
-    if trening is None:
-        raise HTTPException(status_code=404, detail="Trening ne postoji")
+def izmeni_trening(
+    trening_id: int, podaci: schemas.TreningUpdate,
+    db: Session = Depends(get_db),
+    korisnik: models.Korisnik = Depends(trenutni_korisnik),
+):
+    trening = nadji_trening(db, trening_id, korisnik)
     primeni_izmene(trening, podaci)
     db.commit()
     db.refresh(trening)
@@ -335,10 +443,12 @@ def izmeni_trening(trening_id: int, podaci: schemas.TreningUpdate, db: Session =
 
 
 @app.patch("/serije/{serija_id}", response_model=schemas.SerijaOut)
-def izmeni_seriju(serija_id: int, podaci: schemas.SerijaUpdate, db: Session = Depends(get_db)):
-    serija = db.get(models.SerijaTreninga, serija_id)
-    if serija is None:
-        raise HTTPException(status_code=404, detail="Serija ne postoji")
+def izmeni_seriju(
+    serija_id: int, podaci: schemas.SerijaUpdate,
+    db: Session = Depends(get_db),
+    korisnik: models.Korisnik = Depends(trenutni_korisnik),
+):
+    serija = nadji_seriju(db, serija_id, korisnik)
     primeni_izmene(serija, podaci)
     db.commit()
     db.refresh(serija)
@@ -346,16 +456,18 @@ def izmeni_seriju(serija_id: int, podaci: schemas.SerijaUpdate, db: Session = De
 
 
 @app.delete("/serije/{serija_id}")
-def obrisi_seriju(serija_id: int, db: Session = Depends(get_db)):
-    serija = db.get(models.SerijaTreninga, serija_id)
-    if serija is None:
-        raise HTTPException(status_code=404, detail="Serija ne postoji")
+def obrisi_seriju(
+    serija_id: int,
+    db: Session = Depends(get_db),
+    korisnik: models.Korisnik = Depends(trenutni_korisnik),
+):
+    serija = nadji_seriju(db, serija_id, korisnik)
     db.delete(serija)
     db.commit()
     return {"poruka": "Serija obrisana"}
 
 
-@app.post("/planovi/{plan_id}/kopiraj", response_model=schemas.PlanOut)
+@app.post("/planovi/{plan_id}/kopiraj", response_model=schemas.PlanOut, dependencies=[Depends(samo_trener)])
 def kopiraj_plan(plan_id: int, podaci: schemas.PlanKopija, db: Session = Depends(get_db)):
     original = db.get(models.Plan, plan_id)
     if original is None:
@@ -388,7 +500,7 @@ def kopiraj_plan(plan_id: int, podaci: schemas.PlanKopija, db: Session = Depends
     db.refresh(novi)
     return novi
 
-@app.patch("/dani/{dan_id}", response_model=schemas.DanOut)
+@app.patch("/dani/{dan_id}", response_model=schemas.DanOut, dependencies=[Depends(samo_trener)])
 def izmeni_dan(dan_id: int, podaci: schemas.DanUpdate, db: Session = Depends(get_db)):
     dan = db.get(models.DanPlana, dan_id)
     if dan is None:
@@ -399,7 +511,7 @@ def izmeni_dan(dan_id: int, podaci: schemas.DanUpdate, db: Session = Depends(get
     return dan
 
 
-@app.delete("/dani/{dan_id}")
+@app.delete("/dani/{dan_id}", dependencies=[Depends(samo_trener)])
 def obrisi_dan(dan_id: int, db: Session = Depends(get_db)):
     dan = db.get(models.DanPlana, dan_id)
     if dan is None:
@@ -416,7 +528,7 @@ def obrisi_dan(dan_id: int, db: Session = Depends(get_db)):
     return {"poruka": "Dan obrisan"}
 
 
-@app.patch("/vezbe-u-danu/{stavka_id}", response_model=schemas.VezbaUDanuOut)
+@app.patch("/vezbe-u-danu/{stavka_id}", response_model=schemas.VezbaUDanuOut, dependencies=[Depends(samo_trener)])
 def izmeni_vezbu_u_danu(stavka_id: int, podaci: schemas.VezbaUDanuUpdate, db: Session = Depends(get_db)):
     stavka = db.get(models.VezbaUDanu, stavka_id)
     if stavka is None:
@@ -427,7 +539,7 @@ def izmeni_vezbu_u_danu(stavka_id: int, podaci: schemas.VezbaUDanuUpdate, db: Se
     return stavka
 
 
-@app.delete("/vezbe-u-danu/{stavka_id}")
+@app.delete("/vezbe-u-danu/{stavka_id}", dependencies=[Depends(samo_trener)])
 def ukloni_vezbu_iz_dana(stavka_id: int, db: Session = Depends(get_db)):
     stavka = db.get(models.VezbaUDanu, stavka_id)
     if stavka is None:
@@ -445,7 +557,7 @@ def obrisi_plan_sa_sadrzajem(db: Session, plan):
     db.delete(plan)
 
 
-@app.delete("/planovi/{plan_id}")
+@app.delete("/planovi/{plan_id}", dependencies=[Depends(samo_trener)])
 def obrisi_plan(plan_id: int, db: Session = Depends(get_db)):
     plan = db.get(models.Plan, plan_id)
     if plan is None:
@@ -467,7 +579,7 @@ def obrisi_plan(plan_id: int, db: Session = Depends(get_db)):
     return {"poruka": "Plan obrisan"}
 
 
-@app.delete("/klijenti/{klijent_id}")
+@app.delete("/klijenti/{klijent_id}", dependencies=[Depends(samo_trener)])
 def obrisi_klijenta(klijent_id: int, db: Session = Depends(get_db)):
     klijent = db.get(models.Klijent, klijent_id)
     if klijent is None:
@@ -493,7 +605,17 @@ def obrisi_klijenta(klijent_id: int, db: Session = Depends(get_db)):
 
 
 @app.post("/korisnici", response_model=schemas.KorisnikOut)
-def napravi_nalog(podaci: schemas.KorisnikCreate, db: Session = Depends(get_db)):
+def napravi_nalog(
+    podaci: schemas.KorisnikCreate,
+    token: str | None = Depends(oauth2_neobavezno),
+    db: Session = Depends(get_db),
+):
+    # Naloge pravi samo trener. Izuzetak: dok u bazi nema nijednog trenera, prvi
+    # nalog trenera može da se napravi bez prijave (inače niko ne bi mogao da uđe).
+    ima_trenera = db.query(models.Korisnik).filter(models.Korisnik.uloga == "trener").first()
+    if ima_trenera or podaci.uloga != "trener":
+        samo_trener(trenutni_korisnik(token or "", db))
+
     zauzeto = (
         db.query(models.Korisnik)
         .filter(models.Korisnik.korisnicko_ime == podaci.korisnicko_ime)
@@ -530,7 +652,7 @@ def napravi_nalog(podaci: schemas.KorisnikCreate, db: Session = Depends(get_db))
     return korisnik
 
 
-@app.get("/korisnici", response_model=list[schemas.KorisnikOut])
+@app.get("/korisnici", response_model=list[schemas.KorisnikOut], dependencies=[Depends(samo_trener)])
 def svi_nalozi(db: Session = Depends(get_db)):
     return db.query(models.Korisnik).all()
 
@@ -549,7 +671,7 @@ def prijava(forma: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(
             detail="Pogrešno korisničko ime ili lozinka",
             headers={"WWW-Authenticate": "Bearer"},
         )
-    token = napravi_token(korisnik.id, korisnik.uloga)
+    token = napravi_token(korisnik.id, korisnik.korisnicko_ime)
     return {"access_token": token, "token_type": "bearer"}
 
 

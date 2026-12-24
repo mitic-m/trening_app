@@ -76,18 +76,19 @@
   <h2>Plan trenutno</h2>
   <div id="prikaz"></div>
 
+  <script src="/app/prijava.js"></script>
   <script>
     const $ = (id) => document.getElementById(id);
 
     let plan = null;   // ceo izabrani plan (dani, vežbe)
 
     async function dohvati(url) {
-      const odgovor = await fetch(url);
+      const odgovor = await api(url);
       return odgovor.json();
     }
 
     async function posalji(url, podaci) {
-      return fetch(url, {
+      return api(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(podaci),
@@ -100,7 +101,7 @@
         opcije.headers = { "Content-Type": "application/json" };
         opcije.body = JSON.stringify(podaci);
       }
-      return fetch(url, opcije);
+      return api(url, opcije);
     }
 
     // Vraća true ako je zahtev uspeo, a ako nije, ispisuje grešku na vrhu stranice.

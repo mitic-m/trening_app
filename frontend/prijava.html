@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="sr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Prijava</title>
+  <style>
+    body { font-family: Arial, sans-serif; max-width: 360px; margin: 40px auto; padding: 0 12px; }
+    label { display: block; margin: 12px 0 4px; font-weight: bold; }
+    input { width: 100%; padding: 8px; font-size: 16px; box-sizing: border-box; }
+    button { width: 100%; margin-top: 16px; padding: 10px 14px; font-size: 16px; cursor: pointer;
+             background: #1a56db; color: white; border: none; border-radius: 6px; }
+    #poruka { color: #b91c1c; }
+  </style>
+</head>
+<body>
+  <h1>Prijava</h1>
+  <form id="forma">
+    <label for="ime">Korisničko ime</label>
+    <input id="ime" autocomplete="username" required>
+
+    <label for="lozinka">Lozinka</label>
+    <input type="password" id="lozinka" autocomplete="current-password" required>
+
+    <button>Prijavi se</button>
+  </form>
+  <p id="poruka"></p>
+
+  <script>
+    document.getElementById("forma").onsubmit = async (dogadjaj) => {
+      dogadjaj.preventDefault(); // da browser ne osveži stranicu
+
+      const odgovor = await fetch("/prijava", {
+        method: "POST",
+        body: new URLSearchParams({
+          username: document.getElementById("ime").value.trim(),
+          password: document.getElementById("lozinka").value,
+        }),
+      });
+      if (!odgovor.ok) {
+        document.getElementById("poruka").textContent =
+          odgovor.status === 401 ? "Pogrešno korisničko ime ili lozinka." : "Greška na serveru.";
+        return;
+      }
+      const { access_token } = await odgovor.json();
+      localStorage.setItem("token", access_token);
+      location.href = "/app/";
+    };
+  </script>
+</body>
+</html>
