@@ -1,3 +1,5 @@
+import hashlib
+import hmac
 import secrets
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -35,20 +37,27 @@ if not _KLJUC_FAJL.exists():
 TAJNI_KLJUC = _KLJUC_FAJL.read_text().strip()
 
 
-def napravi_token(korisnik_id: int, korisnicko_ime: str) -> str:
+def otisak_lozinke(lozinka_hes: str) -> str:
+    """Kratka oznaka lozinke koja ide u token. Kad se lozinka promeni, menja se i
+    oznaka, pa tokeni napravljeni sa starom lozinkom odmah prestaju da važe."""
+    return hmac.new(TAJNI_KLJUC.encode(), lozinka_hes.encode(), hashlib.sha256).hexdigest()[:16]
+
+
+def napravi_token(korisnik_id: int, korisnicko_ime: str, lozinka_hes: str) -> str:
     """Pravi potpisan token koji kaže ko je korisnik i do kada token važi."""
     podaci = {
         "sub": str(korisnik_id),  # "subject": na koga se token odnosi
         "ime": korisnicko_ime,
+        "loz": otisak_lozinke(lozinka_hes),
         "exp": datetime.now(timezone.utc) + TRAJANJE_TOKENA,  # rok važenja
     }
     return jwt.encode(podaci, TAJNI_KLJUC, algorithm=ALGORITAM)
 
 
-def procitaj_token(token: str) -> tuple[int, str] | None:
-    """Vraća (id, korisničko ime) iz tokena, ili None ako je token lažan ili istekao."""
+def procitaj_token(token: str) -> tuple[int, str, str] | None:
+    """Vraća (id, korisničko ime, otisak lozinke) iz tokena, ili None ako je token lažan ili istekao."""
     try:
         podaci = jwt.decode(token, TAJNI_KLJUC, algorithms=[ALGORITAM])
-        return int(podaci["sub"]), podaci["ime"]
+        return int(podaci["sub"]), podaci["ime"], podaci["loz"]
     except (jwt.InvalidTokenError, KeyError, ValueError):
         return None

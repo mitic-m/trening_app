@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="sr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Promena lozinke</title>
+  <style>
+    body { font-family: Arial, sans-serif; max-width: 360px; margin: 20px auto; padding: 0 12px; }
+    label { display: block; margin: 12px 0 4px; font-weight: bold; }
+    input { width: 100%; padding: 8px; font-size: 16px; box-sizing: border-box; }
+    button { width: 100%; margin-top: 16px; padding: 10px 14px; font-size: 16px; cursor: pointer;
+             background: #1a56db; color: white; border: none; border-radius: 6px; }
+    #poruka { font-weight: bold; color: #b91c1c; }
+    #poruka.uspeh { color: #15803d; }
+  </style>
+</head>
+<body>
+  <p><a href="/app/">&larr; Nazad</a></p>
+  <h1>Promena lozinke</h1>
+  <p id="nalog"></p>
+
+  <form id="forma">
+    <label for="stara">Sadašnja lozinka</label>
+    <input type="password" id="stara" autocomplete="current-password" required>
+
+    <label for="nova">Nova lozinka (bar 8 znakova)</label>
+    <input type="password" id="nova" minlength="8" autocomplete="new-password" required>
+
+    <label for="ponovo">Ponovi novu lozinku</label>
+    <input type="password" id="ponovo" minlength="8" autocomplete="new-password" required>
+
+    <button>Promeni lozinku</button>
+  </form>
+  <p id="poruka" role="status"></p>
+
+  <script src="/app/prijava.js"></script>
+  <script>
+    const $ = (id) => document.getElementById(id);
+
+    function poruka(tekst, uspeh = false) {
+      $("poruka").textContent = tekst;
+      $("poruka").className = uspeh ? "uspeh" : "";
+    }
+
+    prijavljen.then((korisnik) => {
+      $("nalog").textContent = `Nalog: ${korisnik.korisnicko_ime}`;
+    });
+
+    $("forma").onsubmit = async (dogadjaj) => {
+      dogadjaj.preventDefault();
+      // Lozinka se ne vidi dok se kuca, pa se piše dvaput da se uhvati greška
+      if ($("nova").value !== $("ponovo").value) {
+        poruka("Nova lozinka nije ista u oba polja.");
+        return;
+      }
+      const odgovor = await api("/ja/lozinka", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ stara: $("stara").value, nova: $("nova").value }),
+      });
+      const rezultat = await odgovor.json().catch(() => ({}));
+      if (!odgovor.ok) {
+        poruka(typeof rezultat.detail === "string" ? rezultat.detail : "Lozinka nije promenjena.");
+        return;
+      }
+      // Stari token više ne važi, pa server uz promenu šalje nov
+      localStorage.setItem("token", rezultat.access_token);
+      $("forma").reset();
+      poruka("Lozinka je promenjena.", true);
+    };
+  </script>
+</body>
+</html>

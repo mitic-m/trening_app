@@ -4,7 +4,9 @@ from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import Session
 
-from bezbednost import napravi_hes, napravi_token, procitaj_token, proveri_lozinku
+from bezbednost import (
+    napravi_hes, napravi_token, otisak_lozinke, procitaj_token, proveri_lozinku
+)
 from database import Base, engine, SessionLocal
 from katalog import GRUPE, pripremi_katalog, redosled
 from pdf_izvestaj import napravi_pdf
@@ -44,11 +46,14 @@ def trenutni_korisnik(
     procitano = procitaj_token(token)
     if procitano is None:
         raise greska
-    korisnik_id, korisnicko_ime = procitano
+    korisnik_id, korisnicko_ime, otisak = procitano
     korisnik = db.get(models.Korisnik, korisnik_id)
     # Nalog je možda obrisan posle prijave. Proverava se i ime, jer baza može
     # isti id kasnije da dodeli novom nalogu.
     if korisnik is None or korisnik.korisnicko_ime != korisnicko_ime:
+        raise greska
+    # Lozinka je promenjena posle prijave: stari token više ne važi
+    if otisak_lozinke(korisnik.lozinka_hes) != otisak:
         raise greska
     return korisnik
 
@@ -729,12 +734,47 @@ def prijava(forma: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(
             detail="Pogrešno korisničko ime ili lozinka",
             headers={"WWW-Authenticate": "Bearer"},
         )
-    token = napravi_token(korisnik.id, korisnik.korisnicko_ime)
+    token = napravi_token(korisnik.id, korisnik.korisnicko_ime, korisnik.lozinka_hes)
     return {"access_token": token, "token_type": "bearer"}
 
 
 @app.get("/ja", response_model=schemas.KorisnikOut)
 def ko_sam_ja(korisnik: models.Korisnik = Depends(trenutni_korisnik)):
     return korisnik
+
+
+@app.put("/ja/lozinka", response_model=schemas.Token)
+def promeni_svoju_lozinku(
+    podaci: schemas.PromenaLozinke,
+    db: Session = Depends(get_db),
+    korisnik: models.Korisnik = Depends(trenutni_korisnik),
+):
+    # Sadašnja lozinka se traži da je ne bi promenio neko ko nađe otvorenu aplikaciju.
+    # Greška je 400, a ne 401, jer 401 u aplikaciji znači "odjavi me".
+    if not proveri_lozinku(podaci.stara, korisnik.lozinka_hes):
+        raise HTTPException(status_code=400, detail="Sadašnja lozinka nije tačna")
+    if podaci.nova == podaci.stara:
+        raise HTTPException(status_code=400, detail="Nova lozinka je ista kao sadašnja")
+    korisnik.lozinka_hes = napravi_hes(podaci.nova)
+    db.commit()
+    db.refresh(korisnik)
+    # Stari tokeni više ne važe, pa odmah dobija nov da ne bi morao ponovo da se prijavi
+    token = napravi_token(korisnik.id, korisnik.korisnicko_ime, korisnik.lozinka_hes)
+    return {"access_token": token, "token_type": "bearer"}
+
+
+@app.put("/korisnici/{korisnik_id}/lozinka", dependencies=[Depends(samo_trener)])
+def postavi_lozinku_klijentu(
+    korisnik_id: int, podaci: schemas.NovaLozinka, db: Session = Depends(get_db)
+):
+    korisnik = db.get(models.Korisnik, korisnik_id)
+    if korisnik is None:
+        raise HTTPException(status_code=404, detail="Nalog ne postoji")
+    if korisnik.uloga != "klijent":
+        raise HTTPException(status_code=400, detail="Trener svoju lozinku menja na stranici Promena lozinke")
+    korisnik.lozinka_hes = napravi_hes(podaci.nova)
+    db.commit()
+    return {"poruka": "Lozinka postavljena"}
+
 
 app.mount("/app", StaticFiles(directory="frontend", html=True), name="frontend")

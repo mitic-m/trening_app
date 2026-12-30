@@ -222,6 +222,17 @@ class KorisnikCreate(BaseModel):
     klijent_id: int | None = None
 
 
+class PromenaLozinke(BaseModel):
+    # Svako menja svoju lozinku, uz potvrdu sadašnjom
+    stara: str
+    nova: str = Field(min_length=8)
+
+
+class NovaLozinka(BaseModel):
+    # Trener postavlja novu lozinku klijentu koji je svoju zaboravio
+    nova: str = Field(min_length=8)
+
+
 class KorisnikOut(BaseModel):
     # Namerno bez lozinke i heša: to se nikad ne vraća iz API-ja
     id: int

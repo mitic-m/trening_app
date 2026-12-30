@@ -151,6 +151,27 @@
       return forma;
     }
 
+    // Ako klijent zaboravi lozinku: stara ne može da se pročita, samo da se postavi nova
+    function formaZaLozinku(nalog) {
+      const forma = document.createElement("form");
+      const lozinka = polje(`Nova lozinka za „${nalog.korisnicko_ime}“ (bar 8 znakova)`, 8);
+      const sacuvaj = document.createElement("button");
+      sacuvaj.textContent = "Sačuvaj lozinku";
+      forma.append(lozinka.oznaka, sacuvaj, dugme("Odustani", ucitaj));
+
+      forma.onsubmit = async (dogadjaj) => {
+        dogadjaj.preventDefault();
+        const rezultat = await posalji(`/korisnici/${nalog.id}/lozinka`, "PUT", { nova: lozinka.unos.value });
+        if (rezultat.greska) {
+          poruka("Greška: " + rezultat.greska);
+          return;
+        }
+        await ucitaj();
+        poruka(`Nova lozinka za „${nalog.korisnicko_ime}“ je sačuvana. Pošalji je klijentu.`);
+      };
+      return forma;
+    }
+
     async function obrisi(klijent) {
       const ime = `${klijent.ime} ${klijent.prezime}`;
       if (!confirm(`Obrisati klijenta "${ime}", njegov nalog i SVE njegove planove i treninge? Ovo ne može da se poništi.`)) return;
@@ -183,6 +204,9 @@
         if (!nalog) {
           const otvori = dugme("Napravi nalog", () => otvori.replaceWith(formaZaNalog(k)));
           kutija.appendChild(otvori);
+        } else {
+          const nova = dugme("Nova lozinka", () => nova.replaceWith(formaZaLozinku(nalog)));
+          kutija.appendChild(nova);
         }
         kutija.appendChild(dugme("Obriši klijenta", () => obrisi(k)));
         spisak.appendChild(kutija);
