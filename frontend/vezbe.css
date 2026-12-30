@@ -1,0 +1,4 @@
+/* Dugmad za vežbe (stranice Planovi i Unos treninga) */
+.grupa { margin: 16px 0 4px; font-weight: bold; }
+.klik { margin: 4px 6px 4px 0; border: 1px solid #767676; border-radius: 6px; background: white; color: black; }
+.klik.izabrano { background: #1a56db; border-color: #1a56db; color: white; }

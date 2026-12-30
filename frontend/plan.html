@@ -18,7 +18,9 @@
     #poruka:empty { display: none; }
     #prikaz { background: #f3f4f6; border-radius: 8px; padding: 12px; }
     #prikaz ul { margin: 4px 0 12px; }
+    #vezba-bw { width: auto; }
   </style>
+  <link rel="stylesheet" href="/app/vezbe.css">
 </head>
 <body>
   <p><a href="/app/">&larr; Nazad</a></p>
@@ -44,32 +46,38 @@
 
   <h2>Vežbe u danu</h2>
   <label for="dan">Dan</label>
-  <select id="dan"></select>
+  <select id="dan" onchange="crtajVezbe()"></select>
 
-  <label for="vezba">Vežba</label>
-  <select id="vezba"></select>
+  <p>Klikni na vežbu da je dodaš u dan. Plave vežbe su već u danu, a klik ih uklanja. Serije, ponavljanja i kilaža se upisuju na treningu.</p>
+  <div id="katalog"></div>
 
-  <div class="red">
-    <input type="number" id="serije" placeholder="Serije">
-    <input type="number" id="ponavljanja" placeholder="Ponavljanja">
-  </div>
-  <button onclick="dodajVezbuUDan()">Dodaj vežbu u dan</button>
-
-  <h2>Nova vežba u katalogu</h2>
+  <h2>Katalog vežbi</h2>
+  <label for="vezba-izmena">Dodaj novu ili izaberi vežbu koju menjaš</label>
+  <select id="vezba-izmena" onchange="popuniVezbu()"></select>
+  <label for="vezba-naziv">Naziv, grupa i u čemu se meri</label>
   <div class="red">
     <input id="vezba-naziv" placeholder="Naziv vežbe">
-    <input id="vezba-grupa" placeholder="Kategorija (npr. push, pull, donji deo)">
+    <select id="vezba-grupa" aria-label="Grupa"></select>
+    <select id="vezba-jedinica" aria-label="Meri se u">
+      <option value="ponavljanja">ponavljanja</option>
+      <option value="sekunde">sekunde</option>
+    </select>
   </div>
-  <button onclick="novaVezba()">Dodaj u katalog</button>
+  <label><input type="checkbox" id="vezba-bw"> Bodyweight (kilaža je dodatni teg, kao kod zgiba)</label>
+  <button id="vezba-sacuvaj" onclick="sacuvajUKatalog()">Dodaj u katalog</button>
+  <button id="vezba-obrisi" onclick="obrisiIzKataloga()" hidden>Obriši iz kataloga</button>
 
   <h2>Plan trenutno</h2>
   <div id="prikaz"></div>
 
   <script src="/app/prijava.js"></script>
+  <script src="/app/vezbe.js"></script>
   <script>
     const $ = (id) => document.getElementById(id);
 
     let plan = null;   // ceo izabrani plan (dani, vežbe)
+    let vezbe = [];    // ceo katalog, već složen po grupama
+    let grupe = [];    // nazivi grupa, redom za prikaz
     let klijenti = []; // svi klijenti, da uz plan piše čiji je
 
     async function dohvati(url) {
@@ -218,6 +226,8 @@
       plan = planId ? await dohvati(`/planovi/${planId}`) : null;
       popuni("dan", plan ? plan.dani : [], (d) => d.naziv, izabranDan);
 
+      crtajVezbe();
+
       const prikaz = $("prikaz");
       prikaz.innerHTML = "";
       if (!plan) {
@@ -243,8 +253,7 @@
         for (const stavka of dan.vezbe) {
           const li = document.createElement("li");
           li.append(
-            `${stavka.vezba.naziv}: ${stavka.serije} x ${stavka.ponavljanja} `,
-            dugme("Izmeni", () => promeniVezbu(stavka)),
+            `${stavka.vezba.naziv} `,
             dugme("Ukloni", () => ukloniVezbu(stavka, dan.id))
           );
           lista.appendChild(li);
@@ -253,9 +262,92 @@
       }
     }
 
-    async function ucitajVezbe(izabrana) {
-      const vezbe = await dohvati("/vezbe");
-      popuni("vezba", vezbe, (v) => v.naziv, izabrana);
+    async function ucitajVezbe() {
+      grupe = await dohvati("/grupe");
+      vezbe = await dohvati("/vezbe");
+      if (!$("vezba-grupa").options.length) {
+        for (const g of grupe) $("vezba-grupa").add(new Option(g, g));
+      }
+      // Lista za izmenu: na vrhu nova vežba, pa sve postojeće po grupama
+      const sel = $("vezba-izmena");
+      sel.innerHTML = "";
+      sel.add(new Option("Nova vežba", ""));
+      for (const g of [...grupe, "Ostalo"]) {
+        dodajGrupu(sel, g,
+          vezbe.filter((v) => (g === "Ostalo" ? !grupe.includes(v.kategorija) : v.kategorija === g)),
+          (v) => new Option(v.naziv, v.id));
+      }
+      popuniVezbu();
+      crtajVezbe();
+    }
+
+    function vezbaZaIzmenu() {
+      return vezbe.find((v) => v.id == $("vezba-izmena").value);
+    }
+
+    // U polja upisuje podatke izabrane vežbe, a za novu ih prazni
+    function popuniVezbu() {
+      const v = vezbaZaIzmenu();
+      $("vezba-naziv").value = v ? v.naziv : "";
+      $("vezba-grupa").value = v && grupe.includes(v.kategorija) ? v.kategorija : grupe[0];
+      $("vezba-jedinica").value = v ? v.jedinica : "ponavljanja";
+      $("vezba-bw").checked = Boolean(v && v.sopstvena_tezina);
+      $("vezba-sacuvaj").textContent = v ? "Sačuvaj izmene" : "Dodaj u katalog";
+      $("vezba-obrisi").hidden = !v;
+    }
+
+    // ----- Biranje vežbi klikom -----
+
+    function izabraniDan() {
+      return plan && plan.dani.find((d) => d.id == $("dan").value);
+    }
+
+    function stavkaZa(vezbaId) {
+      return izabraniDan().vezbe.find((s) => s.vezba.id === vezbaId);
+    }
+
+    // Crta sve vežbe kao dugmad, po grupama
+    function crtajVezbe() {
+      const katalog = $("katalog");
+      katalog.innerHTML = "";
+      if (!izabraniDan()) {
+        katalog.textContent = "Prvo izaberi plan i dodaj mu dan.";
+        return;
+      }
+      for (const grupa of [...grupe, "Ostalo"]) {
+        const uGrupi = vezbe.filter((v) =>
+          grupa === "Ostalo" ? !grupe.includes(v.kategorija) : v.kategorija === grupa);
+        if (uGrupi.length === 0) continue;
+
+        const naslov = document.createElement("div");
+        naslov.className = "grupa";
+        naslov.textContent = grupa;
+        katalog.appendChild(naslov);
+        for (const v of uGrupi) {
+          katalog.appendChild(klik(v.naziv, Boolean(stavkaZa(v.id)), () => klikNaVezbu(v)));
+        }
+      }
+    }
+
+    // Klik dodaje vežbu u dan, a ako je već u danu, uklanja je
+    let radi = false;  // da brz dupli klik ne doda istu vežbu dvaput
+    async function klikNaVezbu(vezba) {
+      if (radi) return;
+      radi = true;
+      try {
+        const stavka = stavkaZa(vezba.id);
+        if (stavka) await ukloniVezbu(stavka, $("dan").value);
+        else await dodajVezbu(vezba, $("dan").value);
+      } finally {
+        radi = false;
+      }
+    }
+
+    async function dodajVezbu(vezba, danId) {
+      const odgovor = await posalji(`/dani/${danId}/vezbe`, { vezba_id: vezba.id });
+      if (!(await proveri(odgovor))) return;
+      await prikaziPlan(danId);
+      sacuvano(`Sačuvano: ${vezba.naziv} je u danu „${izabraniTekst("dan")}“.`);
     }
 
     async function noviPlan() {
@@ -292,41 +384,43 @@
       sacuvano(`Sačuvano: dodat je dan „${dan.naziv}“.`);
     }
 
-    async function dodajVezbuUDan() {
-      const danId = $("dan").value;
-      const vezbaId = $("vezba").value;
-      const serije = parseInt($("serije").value);
-      const ponavljanja = parseInt($("ponavljanja").value);
-      if (!danId || !vezbaId || isNaN(serije) || isNaN(ponavljanja)) {
-        poruka("Izaberi dan i vežbu, pa upiši serije i ponavljanja.");
-        return;
-      }
-      const odgovor = await posalji(`/dani/${danId}/vezbe`, {
-        vezba_id: Number(vezbaId),
-        serije: serije,
-        ponavljanja: ponavljanja,
-      });
-      if (!(await proveri(odgovor))) return;
-      await prikaziPlan(danId);
-      sacuvano(`Sačuvano: ${izabraniTekst("vezba")} ${serije} x ${ponavljanja}, dan „${izabraniTekst("dan")}“.`);
-    }
-
-    async function novaVezba() {
+    async function sacuvajUKatalog() {
       const naziv = $("vezba-naziv").value.trim();
       if (!naziv) {
         poruka("Upiši naziv vežbe.");
         return;
       }
-      const odgovor = await posalji("/vezbe", {
+      const stara = vezbaZaIzmenu();
+      const podaci = {
         naziv: naziv,
-        kategorija: $("vezba-grupa").value.trim() || null,
-      });
+        kategorija: $("vezba-grupa").value,
+        jedinica: $("vezba-jedinica").value,
+        sopstvena_tezina: $("vezba-bw").checked,
+      };
+      const odgovor = stara
+        ? await posaljiMetodom(`/vezbe/${stara.id}`, "PUT", podaci)
+        : await posalji("/vezbe", podaci);
       if (!(await proveri(odgovor))) return;
-      const vezba = await odgovor.json();
-      $("vezba-naziv").value = "";
-      $("vezba-grupa").value = "";
-      await ucitajVezbe(vezba.id);
-      sacuvano(`Sačuvano: vežba „${vezba.naziv}“ je u katalogu.`);
+      await osveziKatalog();
+      sacuvano(`Sačuvano: „${naziv}“ je u grupi „${podaci.kategorija}“.`);
+    }
+
+    async function obrisiIzKataloga() {
+      const vezba = vezbaZaIzmenu();
+      if (!confirm(`Obrisati vežbu "${vezba.naziv}" iz kataloga?`)) return;
+      const odgovor = await posaljiMetodom(`/vezbe/${vezba.id}`, "DELETE");
+      if (!odgovor.ok) {
+        poruka((await odgovor.json()).detail);
+        return;
+      }
+      await osveziKatalog();
+      sacuvano(`Vežba „${vezba.naziv}“ je obrisana iz kataloga.`);
+    }
+
+    // Posle izmene osvežava i katalog i plan, jer se vežba vidi na oba mesta
+    async function osveziKatalog() {
+      await ucitajVezbe();
+      await prikaziPlan($("dan").value || undefined);
     }
 
     async function promeniDan(dan) {
@@ -346,28 +440,7 @@
       sacuvano(`Obrisan je dan „${dan.naziv}“.`);
     }
 
-    async function promeniVezbu(stavka) {
-      const serije = prompt("Broj serija:", stavka.serije);
-      if (serije === null) return;
-      const ponavljanja = prompt("Broj ponavljanja:", stavka.ponavljanja);
-      if (ponavljanja === null) return;
-      const s = parseInt(serije);
-      const p = parseInt(ponavljanja);
-      if (isNaN(s) || isNaN(p)) {
-        poruka("Serije i ponavljanja moraju da budu brojevi.");
-        return;
-      }
-      const odgovor = await posaljiMetodom(`/vezbe-u-danu/${stavka.id}`, "PATCH", {
-        serije: s,
-        ponavljanja: p,
-      });
-      if (!(await proveri(odgovor))) return;
-      await prikaziPlan($("dan").value);
-      sacuvano(`Sačuvano: ${stavka.vezba.naziv} ${s} x ${p}.`);
-    }
-
     async function ukloniVezbu(stavka, danId) {
-      if (!confirm(`Ukloniti "${stavka.vezba.naziv}" iz dana?`)) return;
       const odgovor = await posaljiMetodom(`/vezbe-u-danu/${stavka.id}`, "DELETE");
       if (!(await proveri(odgovor))) return;
       await prikaziPlan(danId);

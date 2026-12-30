@@ -96,7 +96,7 @@
 
         const serije = document.createElement("div");
         serije.textContent = stavka.serije
-          .map((s) => `${s.kilaza} kg x ${s.ponavljanja}`)
+          .map((s) => serijaTekst(s, stavka.vezba))
           .join(", ");
 
         detalji.append(ime, serije);
@@ -107,6 +107,13 @@
         komentar.textContent = `Komentar: ${t.komentar}`;
         detalji.appendChild(komentar);
       }
+
+      const ispravi = document.createElement("a");
+      ispravi.href = `/app/unos.html?trening=${treningId}`;
+      ispravi.textContent = "Ispravi ili obriši trening";
+      const red = document.createElement("p");
+      red.appendChild(ispravi);
+      detalji.appendChild(red);
 
       detalji.dataset.ucitano = "1";
       detalji.hidden = false;

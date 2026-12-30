@@ -4,229 +4,610 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Unos treninga</title>
+  <link rel="stylesheet" href="/app/vezbe.css">
   <style>
-    body { font-family: Arial, sans-serif; max-width: 600px; margin: 20px auto; padding: 0 12px; }
-    label { display: block; margin: 12px 0 4px; font-weight: bold; }
+    body { font-family: Arial, sans-serif; max-width: 600px; margin: 20px auto; padding: 0 12px 70px; }
+    label, .pitanje { display: block; margin: 16px 0 4px; font-weight: bold; }
     select, input, textarea { width: 100%; padding: 8px; font-size: 16px; box-sizing: border-box; }
-    .vezba { border: 1px solid #ccc; border-radius: 8px; padding: 12px; margin: 16px 0; }
-    .vezba h3 { margin: 0 0 4px; }
+    button { padding: 10px 14px; font-size: 16px; cursor: pointer; }
+    #prosli-trening { background: #f3f4f6; border-radius: 8px; padding: 12px; margin-top: 16px; }
+    #prosli-trening ul { margin: 6px 0 0; padding-left: 20px; }
+    #na-redu { margin: 20px 0 4px; }
+    summary { cursor: pointer; color: #1a56db; }
+    .vezba { border: 1px solid #ccc; border-left: 6px solid #ccc; border-radius: 8px; padding: 12px; margin: 12px 0; }
+    .vezba.gotovo { border-left-color: #15803d; }
+    .vezba h3 { margin: 0; }
+    .vezba.gotovo h3::after { content: " \2713"; color: #15803d; }
     .prosli { color: #555; font-size: 14px; margin: 4px 0 8px; }
     .red { display: flex; gap: 8px; margin-top: 8px; }
-    button { padding: 10px 14px; font-size: 16px; cursor: pointer; }
+    .red label { flex: 1; min-width: 0; margin: 0; font-size: 13px; font-weight: normal; }
+    .link { background: none; border: none; color: #1a56db; padding: 8px 12px 0 0; font-size: 14px; }
     #sacuvaj { width: 100%; margin-top: 16px; background: #1a56db; color: white; border: none; border-radius: 6px; }
+    #obrisi { width: 100%; margin-top: 12px; background: white; color: #b91c1c; border: 1px solid #b91c1c; border-radius: 6px; }
+    #poruka { position: fixed; left: 0; right: 0; bottom: 0; margin: 0; padding: 14px;
+              text-align: center; color: white; background: #b91c1c; }
+    #poruka.uspeh { background: #15803d; }
+    #poruka:empty { display: none; }
   </style>
 </head>
 <body>
-  <p><a href="/app/">&larr; Nazad</a></p>
-  <h1>Unos treninga</h1>
+  <p><a id="nazad" href="/app/">&larr; Nazad</a></p>
+  <h1 id="naslov">Unos treninga</h1>
+  <p id="poruka" role="status"></p>
 
   <div data-uloga="trener" hidden>
     <label for="klijent">Klijent</label>
-    <select id="klijent" onchange="ucitajPlanove()"></select>
+    <select id="klijent" onchange="ucitajKlijenta()"></select>
   </div>
 
-  <label for="plan">Plan</label>
-  <select id="plan" onchange="ucitajPlan()"></select>
+  <div id="prosli-trening"></div>
 
-  <label for="dan">Dan</label>
-  <select id="dan" onchange="prikaziVezbe()"></select>
-
-  <label for="datum">Datum</label>
-  <input type="date" id="datum">
-
-  <label for="pri-dolasku"><span data-uloga="trener" hidden>Kako je došao na trening</span><span data-uloga="klijent" hidden>Kako si došao/la na trening</span> (1 do 5)</label>
-  <input type="number" id="pri-dolasku" min="1" max="5">
+  <h2 id="na-redu"></h2>
+  <details id="promena">
+    <summary>Promeni dan, datum ili plan</summary>
+    <label for="dan">Dan</label>
+    <select id="dan" onchange="prikaziDan()"></select>
+    <label for="datum">Datum</label>
+    <input type="date" id="datum" onchange="prikaziNaslov()">
+    <label for="plan">Plan</label>
+    <select id="plan" onchange="ucitajPlan()"></select>
+  </details>
 
   <div id="vezbe"></div>
+  <button id="dodaj" onclick="otvoriKatalog()">+ Dodaj drugu vežbu</button>
+  <div id="katalog" hidden></div>
 
-  <label for="tokom"><span data-uloga="trener" hidden>Kako se osećao tokom treninga</span><span data-uloga="klijent" hidden>Kako si se osećao/la tokom treninga</span> (1 do 5)</label>
-  <input type="number" id="tokom" min="1" max="5">
+  <div class="pitanje"><span data-uloga="trener" hidden>Kako je došao na trening</span><span data-uloga="klijent" hidden>Kako si došao/la na trening</span> (1 loše, 5 odlično)</div>
+  <div id="pri-dolasku"></div>
+  <div class="pitanje"><span data-uloga="trener" hidden>Kako se osećao tokom treninga</span><span data-uloga="klijent" hidden>Kako si se osećao/la tokom treninga</span> (1 loše, 5 odlično)</div>
+  <div id="tokom"></div>
 
   <label for="komentar">Komentar (nije obavezan)</label>
-  <textarea id="komentar" rows="3"></textarea>
+  <textarea id="komentar" rows="2"></textarea>
 
   <button id="sacuvaj" onclick="sacuvaj()">Sačuvaj trening</button>
-  <p id="poruka"></p>
+  <button id="obrisi" onclick="obrisi()" hidden>Obriši ceo trening</button>
 
   <script src="/app/prijava.js"></script>
+  <script src="/app/vezbe.js"></script>
   <script>
     const $ = (id) => document.getElementById(id);
 
-    let plan = null;   // ceo izabrani plan (dani, vežbe)
-    let serije = {};   // vezba_id -> lista serija koje smo upisali
+    // Šta se nudi u listama za serije, ponavljanja i sekunde
+    const niz = (od, do_, korak = 1) => {
+      const brojevi = [];
+      for (let i = od; i <= do_; i += korak) brojevi.push(i);
+      return brojevi;
+    };
+    const SERIJE = niz(1, 10);
+    const PONAVLJANJA = [...niz(1, 30), ...niz(35, 100, 5)];
+    const SEKUNDE = [...niz(5, 120, 5), ...niz(135, 300, 15)];
+
+    let katalog = [];     // sve vežbe, već složene po grupama
+    let grupe = [];       // nazivi grupa, redom za prikaz
+    let planovi = [];     // svi planovi klijenta, sa danima i vežbama
+    let plan = null;      // izabrani plan
+    let danNaRedu = null; // id dana koji je klijentu na redu
+    let upisano = {};     // vezba_id -> redovi { serije, ponavljanja, kilaza }, tačno kako su uneti
+    let osecaj = {};      // { "pri-dolasku": 1-5, "tokom": 1-5 }
+
+    // Ako u adresi piše npr. ?trening=5, stranica ne upisuje nov trening, nego ispravlja taj
+    const treningId = Number(new URLSearchParams(location.search).get("trening")) || null;
+
+    let sacuvanDatum = null;  // datum treninga koji se ispravlja, kakav je u bazi
 
     async function dohvati(url) {
       const odgovor = await api(url);
+      if (!odgovor.ok) throw new Error(await odgovor.text());
       return odgovor.json();
     }
 
-    function popuni(idSelekta, lista, tekst) {
-      const sel = $(idSelekta);
-      sel.innerHTML = "";
-      for (const stavka of lista) {
-        const opcija = document.createElement("option");
-        opcija.value = stavka.id;
-        opcija.textContent = tekst(stavka);
-        sel.appendChild(opcija);
-      }
-    }
-
-    async function ucitajKlijente() {
-      const klijenti = await dohvati("/klijenti");
-      popuni("klijent", klijenti, (k) => `${k.ime} ${k.prezime}`);
-      izaberiIzAdrese("klijent");
-      await ucitajPlanove();
-    }
-
-    async function ucitajPlanove() {
-      const klijentId = $("klijent").value;
-      const planovi = klijentId ? await dohvati(`/klijenti/${klijentId}/planovi`) : [];
-      popuni("plan", planovi, (p) => p.naziv);
-      izaberiIzAdrese("plan");
-      await ucitajPlan();
-    }
-
-    async function ucitajPlan() {
-      const planId = $("plan").value;
-      plan = planId ? await dohvati(`/planovi/${planId}`) : null;
-      popuni("dan", plan ? plan.dani : [], (d) => d.naziv);
-      if (plan) await izaberiDanNaRedu(plan.id);
-      await prikaziVezbe();
-    }
-
-    // Pita server koji dan je klijentu na redu, izabere ga i označi
-    async function izaberiDanNaRedu(planId) {
-      const odgovor = await api(`/planovi/${planId}/danas`);
-      if (!odgovor.ok) return;  // npr. plan još nema dane
-      const dan = await odgovor.json();
-      $("dan").value = dan.id;
-      const opcija = $("dan").selectedOptions[0];
-      if (opcija) opcija.textContent += " (na redu)";
-    }
-
-    async function prikaziVezbe() {
-      serije = {};
-      const kontejner = $("vezbe");
-      kontejner.innerHTML = "";
-      if (!plan) return;
-      const dan = plan.dani.find((d) => d.id == $("dan").value);
-      if (!dan) return;
-
-      for (const stavka of dan.vezbe) {
-        const vezba = stavka.vezba;
-        serije[vezba.id] = [];
-
-        const kutija = document.createElement("div");
-        kutija.className = "vezba";
-        kutija.innerHTML = `
-          <h3>${vezba.naziv}</h3>
-          <div>Plan: ${stavka.serije} x ${stavka.ponavljanja}</div>
-          <div class="prosli" id="prosli-${vezba.id}"></div>
-          <div id="lista-${vezba.id}"></div>
-          <div class="red">
-            <input type="number" step="any" placeholder="kg" id="kg-${vezba.id}">
-            <input type="number" placeholder="ponavljanja" id="pon-${vezba.id}">
-          </div>
-          <div class="red">
-            <button onclick="dodajSeriju(${vezba.id})">Dodaj seriju</button>
-            <button onclick="ukloniSeriju(${vezba.id})">Ukloni poslednju</button>
-          </div>`;
-        kontejner.appendChild(kutija);
-
-        ucitajProsli(vezba.id);
-      }
-    }
-
-    async function ucitajProsli(vezbaId) {
-      const klijentId = $("klijent").value;
-      const istorija = await dohvati(`/klijenti/${klijentId}/istorija/${vezbaId}?limit=1`);
-      const polje = $(`prosli-${vezbaId}`);
-      if (istorija.treninzi.length === 0) {
-        polje.textContent = "Prošli put: nema podataka";
-        return;
-      }
-      const t = istorija.treninzi[0];
-      const tekst = t.serije.map((s) => `${s.kilaza} kg x ${s.ponavljanja}`).join(", ");
-      polje.textContent = `Prošli put (${t.datum}): ${tekst}`;
-    }
-
-    function osveziListu(vezbaId) {
-      const lista = $(`lista-${vezbaId}`);
-      lista.innerHTML = "";
-      serije[vezbaId].forEach((s, i) => {
-        const red = document.createElement("div");
-        red.textContent = `Serija ${i + 1}: ${s.kilaza} kg x ${s.ponavljanja}`;
-        lista.appendChild(red);
-      });
-    }
-
-    function dodajSeriju(vezbaId) {
-      const kg = parseFloat($(`kg-${vezbaId}`).value);
-      const pon = parseInt($(`pon-${vezbaId}`).value);
-      if (isNaN(kg) || isNaN(pon)) return;
-      serije[vezbaId].push({ kilaza: kg, ponavljanja: pon });
-      osveziListu(vezbaId);
-      $(`pon-${vezbaId}`).value = "";
-    }
-
-    function ukloniSeriju(vezbaId) {
-      serije[vezbaId].pop();
-      osveziListu(vezbaId);
-    }
-
-    async function posalji(url, podaci) {
+    async function posalji(url, podaci, metoda = "POST") {
       return api(url, {
-        method: "POST",
+        method: metoda,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(podaci),
       });
     }
 
-    async function sacuvaj() {
-      const poruka = $("poruka");
-      if (!$("dan").value || !$("pri-dolasku").value || !$("tokom").value) {
-        poruka.textContent = "Izaberi dan i upiši oba osećaja (1 do 5).";
+    // Crvena poruka ostaje do sledeće radnje, a zelena nestaje posle 5 sekundi
+    let tajmer;
+    function poruka(tekst, uspeh = false) {
+      clearTimeout(tajmer);
+      $("poruka").textContent = tekst;
+      $("poruka").className = uspeh ? "uspeh" : "";
+      if (uspeh) tajmer = setTimeout(() => poruka(""), 5000);
+    }
+
+    function element(oznaka, tekst, klasa) {
+      const e = document.createElement(oznaka);
+      if (tekst) e.textContent = tekst;
+      if (klasa) e.className = klasa;
+      return e;
+    }
+
+    // "2026-12-29" pretvara u "29.12.2026."
+    function datumTekst(datum) {
+      const [g, m, d] = datum.split("-").map(Number);
+      return `${d}.${m}.${g}.`;
+    }
+
+    function danas() {
+      const d = new Date();
+      const dve = (broj) => String(broj).padStart(2, "0");
+      return `${d.getFullYear()}-${dve(d.getMonth() + 1)}-${dve(d.getDate())}`;
+    }
+
+    // Iste uzastopne serije spaja: "3 x 5, 100 kg", a različite razdvaja znakom +
+    function sveSerijeTekst(serije, vezba) {
+      const delovi = [];
+      for (const s of serije) {
+        const zadnji = delovi[delovi.length - 1];
+        if (zadnji && zadnji.kilaza === s.kilaza && zadnji.ponavljanja === s.ponavljanja) zadnji.serije++;
+        else delovi.push({ kilaza: s.kilaza, ponavljanja: s.ponavljanja, serije: 1, vezba });
+      }
+      return delovi.map(serijeTekst).join(" + ");
+    }
+
+    // ----- Klijent: prošli trening i šta je na redu -----
+
+    async function pocetak() {
+      const [klijenti, g, v] = await Promise.all([
+        dohvati("/klijenti"), dohvati("/grupe"), dohvati("/vezbe"),
+      ]);
+      grupe = g;
+      katalog = v;
+      for (const k of klijenti) $("klijent").add(new Option(`${k.ime} ${k.prezime}`, k.id));
+      if (treningId) {
+        await ucitajZaIspravku();
         return;
       }
+      izaberiIzAdrese("klijent");
+      await ucitajKlijenta(true);
+    }
 
-      const odgovor = await posalji("/treninzi", {
-        klijent_id: Number($("klijent").value),
-        dan_id: Number($("dan").value),
-        datum: $("datum").value,
-        osecaj_pri_dolasku: Number($("pri-dolasku").value),
-        osecaj_tokom: Number($("tokom").value),
-        komentar: $("komentar").value || null,
-      });
+    // ----- Ispravka već upisanog treninga -----
+
+    async function ucitajZaIspravku() {
+      $("naslov").textContent = document.title = "Ispravka treninga";
+      $("sacuvaj").hidden = true;  // dok se trening ne učita, nema šta da se čuva
+      let trening;
+      try {
+        trening = await dohvati(`/treninzi/${treningId}`);
+      } catch {
+        poruka("Ovaj trening ne postoji ili nemaš pristup.");
+        return;
+      }
+      $("klijent").value = trening.klijent_id;
+      $("klijent").disabled = true;  // trening ostaje istom klijentu
+      const spisak = await dohvati(`/klijenti/${trening.klijent_id}/planovi`);
+      planovi = await Promise.all(spisak.map((p) => dohvati(`/planovi/${p.id}`)));
+
+      for (const { vezba, serije } of trening.vezbe) upisano[vezba.id] = redoviOdSerija(serije, vezba);
+      osecaj = { "pri-dolasku": trening.osecaj_pri_dolasku, "tokom": trening.osecaj_tokom };
+      crtajOsecaj("pri-dolasku");
+      crtajOsecaj("tokom");
+      $("komentar").value = trening.komentar ?? "";
+      $("datum").value = sacuvanDatum = trening.datum;
+      $("promena").open = true;
+
+      for (const p of planovi) $("plan").add(new Option(p.naziv, p.id));
+      $("plan").value = planovi.find((p) => p.dani.some((d) => d.id === trening.dan_id)).id;
+      await ucitajPlan();
+      $("dan").value = trening.dan_id;
+      prikaziDan();
+
+      $("prosli-trening").hidden = true;
+      $("nazad").textContent = "\u2190 Odustani";
+      $("nazad").href = adresaZaPovratak();
+      $("sacuvaj").textContent = "Sačuvaj ispravke";
+      $("sacuvaj").hidden = false;
+      $("obrisi").hidden = false;
+    }
+
+    // Obrnuto od čuvanja: iste uzastopne serije vraća u jedan red sa poljima
+    function redoviOdSerija(serije, vezba) {
+      const redovi = [];
+      for (const s of serije) {
+        const kilaza = vezba.sopstvena_tezina && !s.kilaza ? "" : String(s.kilaza).replace(".", ",");
+        const zadnji = redovi[redovi.length - 1];
+        if (zadnji && zadnji.kilaza === kilaza && zadnji.ponavljanja === s.ponavljanja) zadnji.serije++;
+        else redovi.push({ serije: 1, ponavljanja: s.ponavljanja, kilaza });
+      }
+      return redovi;
+    }
+
+    // Posle ispravke se vraća na stranicu sa koje je došao, kod istog klijenta
+    function adresaZaPovratak() {
+      const id = $("klijent").value;
+      const odakle = document.referrer ? new URL(document.referrer).pathname : "";
+      if (odakle === "/app/unos.html") return `/app/unos.html?klijent=${id}`;
+      if (odakle === "/app/klijent.html") return `/app/klijent.html?id=${id}`;
+      return `/app/istorija.html?klijent=${id}`;
+    }
+
+    async function sacuvajIspravku(podaci) {
+      const odgovor = await posalji(`/treninzi/${treningId}`, podaci, "PUT");
       if (!odgovor.ok) {
-        poruka.textContent = "Greška pri čuvanju treninga: " + (await odgovor.text());
+        poruka("Ispravke nisu sačuvane: " + (await odgovor.text()));
         return;
       }
-      const trening = await odgovor.json();
+      zavrsiIspravku("Ispravke su sačuvane.");
+    }
 
-      for (const [vezbaId, lista] of Object.entries(serije)) {
-        for (let i = 0; i < lista.length; i++) {
-          const r = await posalji(`/treninzi/${trening.id}/serije`, {
-            vezba_id: Number(vezbaId),
-            redni_broj: i + 1,
-            kilaza: lista[i].kilaza,
-            ponavljanja: lista[i].ponavljanja,
-          });
-          if (!r.ok) {
-            poruka.textContent = "Greška pri čuvanju serije: " + (await r.text());
-            return;
+    async function obrisi() {
+      if (!confirm(`Obrisati ceo trening od ${datumTekst(sacuvanDatum)}? Ovo ne može da se vrati.`)) return;
+      const odgovor = await api(`/treninzi/${treningId}`, { method: "DELETE" });
+      if (!odgovor.ok) {
+        poruka("Trening nije obrisan: " + (await odgovor.text()));
+        return;
+      }
+      zavrsiIspravku("Trening je obrisan.");
+    }
+
+    // Pokaže zelenu poruku, pa se posle sekunde vrati nazad
+    function zavrsiIspravku(tekst) {
+      poruka(tekst, true);
+      $("sacuvaj").hidden = $("obrisi").hidden = true;
+      setTimeout(() => location.replace(adresaZaPovratak()), 1000);
+    }
+
+    async function ucitajKlijenta(prviPut = false) {
+      const klijentId = $("klijent").value;
+      if (!klijentId) {
+        $("na-redu").textContent = "Prvo dodaj klijenta.";
+        return;
+      }
+      const [treninzi, spisak] = await Promise.all([
+        dohvati(`/klijenti/${klijentId}/treninzi`),  // najnoviji je prvi
+        dohvati(`/klijenti/${klijentId}/planovi`),
+      ]);
+      const detalji = await Promise.all(spisak.map((p) => dohvati(`/planovi/${p.id}`)));
+      const prosli = treninzi.length ? await dohvati(`/treninzi/${treninzi[0].id}`) : null;
+      if ($("klijent").value !== klijentId) return;  // u međuvremenu je izabran drugi klijent
+
+      planovi = detalji;
+      upisano = {};
+      osecaj = {};
+      $("komentar").value = "";
+      $("datum").value = danas();
+      $("promena").open = false;
+      crtajOsecaj("pri-dolasku");
+      crtajOsecaj("tokom");
+      crtajProsliTrening(prosli);
+
+      $("plan").innerHTML = "";
+      for (const p of planovi) $("plan").add(new Option(p.naziv, p.id));
+      // Nastavlja se plan po kom je radio prošli put
+      const planProslog = prosli && planovi.find((p) => p.dani.some((d) => d.id === prosli.dan_id));
+      if (planProslog) $("plan").value = planProslog.id;
+      if (prviPut === true) izaberiIzAdrese("plan");
+      await ucitajPlan();
+    }
+
+    function crtajProsliTrening(trening) {
+      const kutija = $("prosli-trening");
+      kutija.innerHTML = "";
+      if (!trening) {
+        kutija.textContent = "Prošli trening: još nema upisanih treninga.";
+        return;
+      }
+      const dan = planovi.flatMap((p) => p.dani).find((d) => d.id === trening.dan_id);
+      const proslo = Math.round((new Date(danas()) - new Date(trening.datum)) / 86400000);
+      const pre = proslo === 0 ? "danas" : proslo === 1 ? "juče" : proslo > 1 ? `pre ${proslo} dana` : "";
+      kutija.append(
+        element("strong", `Prošli trening: ${dan ? dan.naziv : ""}`),
+        element("div", `${datumTekst(trening.datum)}${pre ? ` (${pre})` : ""}, dolazak ${trening.osecaj_pri_dolasku}/5, tokom ${trening.osecaj_tokom}/5`, "prosli")
+      );
+      const lista = element("ul");
+      for (const { vezba, serije } of trening.vezbe) {
+        lista.appendChild(element("li", `${vezba.naziv}: ${sveSerijeTekst(serije, vezba)}`));
+      }
+      kutija.appendChild(lista);
+      if (trening.komentar) kutija.appendChild(element("div", `Komentar: ${trening.komentar}`));
+      const ispravi = element("button", "Ispravi ovaj trening", "link");
+      ispravi.onclick = () => {
+        if (Object.keys(upisano).length && !confirm("Ono što si sada počeo da upisuješ neće biti sačuvano. Nastaviti?")) return;
+        location.href = `/app/unos.html?trening=${trening.id}`;
+      };
+      kutija.appendChild(ispravi);
+    }
+
+    async function ucitajPlan() {
+      plan = planovi.find((p) => p.id == $("plan").value) ?? null;
+      const izabrani = plan;
+      danNaRedu = null;
+      if (plan && plan.dani.length && !treningId) {
+        // Server zna koji je dan na redu: onaj posle poslednjeg odrađenog
+        const id = (await dohvati(`/planovi/${plan.id}/danas`)).id;
+        if (plan !== izabrani) return;  // u međuvremenu je izabran drugi plan
+        danNaRedu = id;
+      }
+      $("dan").innerHTML = "";
+      for (const d of plan ? plan.dani : []) {
+        $("dan").add(new Option(d.naziv + (d.id === danNaRedu ? " (na redu)" : ""), d.id));
+      }
+      if (danNaRedu) $("dan").value = danNaRedu;
+      prikaziDan();
+    }
+
+    function izabraniDan() {
+      return plan ? plan.dani.find((d) => d.id == $("dan").value) : undefined;
+    }
+
+    function prikaziNaslov() {
+      const dan = izabraniDan();
+      if (!dan) {
+        $("na-redu").textContent = "Klijent prvo mora da ima plan sa bar jednim danom.";
+        return;
+      }
+      const naRedu = treningId ? "Ispravljaš: " : dan.id === danNaRedu ? "Na redu: " : "";
+      const datum = $("datum").value;
+      const kada = datum && datum !== danas() ? ` (${datumTekst(datum)})` : "";
+      $("na-redu").textContent = naRedu + dan.naziv + kada;
+    }
+
+    function prikaziDan() {
+      prikaziNaslov();
+      zatvoriKatalog();
+      crtajVezbe();
+    }
+
+    // ----- Vežbe: svaka u svom okviru, sa poljima za upis -----
+
+    function jePrazan(red) {
+      return !red.serije && !red.ponavljanja && !red.kilaza.trim();
+    }
+
+    // Kilaža iz reda: broj, null ako nedostaje, ili NaN ako nije broj
+    function kilazaReda(red, vezba) {
+      const kilaza = procitajKilazu(red.kilaza);
+      return kilaza === null && vezba.sopstvena_tezina ? 0 : kilaza;
+    }
+
+    function jeGotov(red, vezba) {
+      const kilaza = kilazaReda(red, vezba);
+      return Boolean(red.serije && red.ponavljanja) && kilaza !== null && !Number.isNaN(kilaza);
+    }
+
+    // Vežbe izabranog dana, pa one koje su dodate ili već popunjene
+    function vezbeZaPrikaz() {
+      const dan = izabraniDan();
+      if (!dan) return [];
+      const izPlana = dan.vezbe.map((s) => s.vezba);
+      const dodate = katalog.filter((v) => upisano[v.id] && !izPlana.some((p) => p.id === v.id));
+      return [
+        ...izPlana.map((vezba) => ({ vezba, dodata: false })),
+        ...dodate.map((vezba) => ({ vezba, dodata: true })),
+      ];
+    }
+
+    function crtajVezbe() {
+      const kontejner = $("vezbe");
+      kontejner.innerHTML = "";
+      $("dodaj").hidden = !izabraniDan();
+      for (const { vezba, dodata } of vezbeZaPrikaz()) kontejner.appendChild(crtajVezbu(vezba, dodata));
+    }
+
+    function crtajVezbu(vezba, dodata) {
+      const redovi = upisano[vezba.id] ?? [{ serije: null, ponavljanja: null, kilaza: "" }];
+      const okvir = element("div", "", "vezba");
+      const prosli = element("div", "Prošli put: ...", "prosli");
+      okvir.append(element("h3", vezba.naziv), prosli);
+      ucitajProsliPut(vezba, prosli);
+
+      const oznaci = () => {
+        const popunjeni = redovi.filter((r) => !jePrazan(r));
+        okvir.classList.toggle("gotovo", popunjeni.length > 0 && popunjeni.every((r) => jeGotov(r, vezba)));
+      };
+      const promena = () => {
+        upisano[vezba.id] = redovi;
+        // Sve je obrisano, a vežba je iz plana: kao da je nismo ni dirali
+        if (!dodata && redovi.every(jePrazan)) delete upisano[vezba.id];
+        poruka("");
+        oznaci();
+      };
+      for (const red of redovi) okvir.appendChild(crtajRed(red, vezba, promena));
+
+      const jos = element("button", "+ Serije sa drugom kilažom", "link");
+      jos.onclick = () => {
+        redovi.push({ serije: null, ponavljanja: null, kilaza: "" });
+        upisano[vezba.id] = redovi;
+        crtajVezbe();
+      };
+      okvir.appendChild(jos);
+      if (redovi.length > 1) {
+        const manje = element("button", "Ukloni poslednji red", "link");
+        manje.onclick = () => {
+          redovi.pop();
+          crtajVezbe();
+        };
+        okvir.appendChild(manje);
+      }
+      if (dodata) {
+        const ukloni = element("button", "Ukloni vežbu", "link");
+        ukloni.onclick = () => {
+          delete upisano[vezba.id];
+          crtajVezbe();
+        };
+        okvir.appendChild(ukloni);
+      }
+      oznaci();
+      return okvir;
+    }
+
+    // Jedan red: serije x ponavljanja, kilaža
+    function crtajRed(red, vezba, promena) {
+      const sekunde = vezba.jedinica === "sekunde";
+      const kilaza = element("input");
+      kilaza.inputMode = "decimal";  // na telefonu otvara tastaturu sa brojevima
+      kilaza.value = red.kilaza;
+      kilaza.placeholder = vezba.sopstvena_tezina ? "bodyweight" : "";
+      kilaza.oninput = () => {
+        red.kilaza = kilaza.value;
+        promena();
+      };
+
+      const okvir = element("div", "", "red");
+      okvir.append(
+        saNatpisom("serije", lista(SERIJE, "serije", red, promena)),
+        saNatpisom(vezba.jedinica, lista(sekunde ? SEKUNDE : PONAVLJANJA, "ponavljanja", red, promena)),
+        saNatpisom(vezba.sopstvena_tezina ? "dodatno kg" : "kg", kilaza)
+      );
+      return okvir;
+    }
+
+    function lista(brojevi, polje, red, promena) {
+      const sel = element("select");
+      sel.add(new Option("-", ""));
+      for (const b of brojevi) sel.add(new Option(b, b));
+      // Ranije upisan broj kog nema u spisku (npr. 32) mora da se vidi i pri ispravci
+      if (red[polje] && !brojevi.includes(red[polje])) sel.add(new Option(red[polje], red[polje]));
+      sel.value = red[polje] ?? "";
+      sel.onchange = () => {
+        red[polje] = Number(sel.value) || null;
+        promena();
+      };
+      return sel;
+    }
+
+    function saNatpisom(natpis, polje) {
+      const l = element("label", natpis);
+      l.appendChild(polje);
+      return l;
+    }
+
+    async function ucitajProsliPut(vezba, mesto) {
+      const istorija = await dohvati(`/klijenti/${$("klijent").value}/istorija/${vezba.id}?limit=${treningId ? 1000 : 1}`);
+      // Pri ispravci "prošli put" znači pre treninga koji se ispravlja, a ne on sam
+      const t = istorija.treninzi.find((x) =>
+        !treningId || (x.trening_id !== treningId && x.datum <= $("datum").value));
+      mesto.textContent = t
+        ? `Prošli put: ${sveSerijeTekst(t.serije, vezba)} (${datumTekst(t.datum)})`
+        : treningId ? "Pre ovog treninga nije radio ovu vežbu" : "Prošli put: još nije radio ovu vežbu";
+    }
+
+    // ----- Dodavanje vežbe koja danas nije u planu -----
+
+    function zatvoriKatalog() {
+      $("katalog").hidden = true;
+      $("dodaj").textContent = "+ Dodaj drugu vežbu";
+    }
+
+    function otvoriKatalog() {
+      if (!$("katalog").hidden) {
+        zatvoriKatalog();
+        return;
+      }
+      const vec = vezbeZaPrikaz().map(({ vezba }) => vezba.id);
+      const ostale = katalog.filter((v) => !vec.includes(v.id));
+      $("katalog").innerHTML = "";
+      for (const grupa of [...grupe, "Ostalo"]) {
+        const uGrupi = ostale.filter((v) =>
+          grupa === "Ostalo" ? !grupe.includes(v.kategorija) : v.kategorija === grupa);
+        if (uGrupi.length === 0) continue;
+        $("katalog").appendChild(element("div", grupa, "grupa"));
+        for (const v of uGrupi) {
+          $("katalog").appendChild(klik(v.naziv, false, () => {
+            upisano[v.id] = [{ serije: null, ponavljanja: null, kilaza: "" }];
+            zatvoriKatalog();
+            crtajVezbe();
+          }));
+        }
+      }
+      $("katalog").hidden = false;
+      $("dodaj").textContent = "Zatvori spisak";
+    }
+
+    // ----- Osećaj i čuvanje -----
+
+    function crtajOsecaj(koji) {
+      $(koji).innerHTML = "";
+      for (const broj of [1, 2, 3, 4, 5]) {
+        $(koji).appendChild(klik(broj, osecaj[koji] === broj, () => {
+          osecaj[koji] = broj;
+          poruka("");
+          crtajOsecaj(koji);
+        }));
+      }
+    }
+
+    // Od popunjenih redova pravi pojedinačne serije. Ako nešto fali, vraća null i javlja šta.
+    function skupiSerije() {
+      const sve = [];
+      for (const { vezba } of vezbeZaPrikaz()) {
+        let redniBroj = 1;
+        for (const red of upisano[vezba.id] ?? []) {
+          if (jePrazan(red)) continue;  // nije rađeno
+          if (!jeGotov(red, vezba)) {
+            poruka(`${vezba.naziv}: popuni serije, ${vezba.jedinica} i kilažu. Ako je bez tega, upiši 0.`);
+            return null;
+          }
+          for (let i = 0; i < red.serije; i++) {
+            sve.push({
+              vezba_id: vezba.id,
+              redni_broj: redniBroj++,
+              kilaza: kilazaReda(red, vezba),
+              ponavljanja: red.ponavljanja,
+            });
           }
         }
       }
-
-      poruka.textContent = `Trening sačuvan (broj ${trening.id}).`;
-      $("pri-dolasku").value = "";
-      $("tokom").value = "";
-      $("komentar").value = "";
-      await ucitajPlan();  // ponovo pita server, pa bude izabran sledeći dan
+      if (sve.length === 0) {
+        poruka("Upiši bar jednu vežbu.");
+        return null;
+      }
+      return sve;
     }
 
-    $("datum").value = new Date().toISOString().slice(0, 10);
-    ucitajKlijente();
+    async function sacuvaj() {
+      const dan = izabraniDan();
+      if (!dan || !$("datum").value) {
+        poruka("Izaberi dan i datum.");
+        return;
+      }
+      const serije = skupiSerije();
+      if (!serije) return;
+      if (!osecaj["pri-dolasku"] || !osecaj["tokom"]) {
+        poruka("Klikni oba osećaja (1 do 5).");
+        return;
+      }
+
+      $("sacuvaj").disabled = true;  // da dupli klik ne upiše trening dvaput
+      try {
+        const podaci = {
+          dan_id: dan.id,
+          datum: $("datum").value,
+          osecaj_pri_dolasku: osecaj["pri-dolasku"],
+          osecaj_tokom: osecaj["tokom"],
+          komentar: $("komentar").value.trim() || null,
+        };
+        if (treningId) {
+          await sacuvajIspravku({ ...podaci, serije });
+          return;
+        }
+        const odgovor = await posalji("/treninzi", { ...podaci, klijent_id: Number($("klijent").value) });
+        if (!odgovor.ok) {
+          poruka("Greška pri čuvanju treninga: " + (await odgovor.text()));
+          return;
+        }
+        const trening = await odgovor.json();
+        for (const serija of serije) {
+          const r = await posalji(`/treninzi/${trening.id}/serije`, serija);
+          if (!r.ok) {
+            poruka("Greška pri čuvanju serije: " + (await r.text()));
+            return;
+          }
+        }
+        await ucitajKlijenta();  // sad je ovo prošli trening, a na redu je sledeći dan
+        window.scrollTo(0, 0);
+        poruka(`Sačuvano: ${dan.naziv}.`, true);
+      } finally {
+        $("sacuvaj").disabled = false;
+      }
+    }
+
+    pocetak();
   </script>
 </body>
 </html>

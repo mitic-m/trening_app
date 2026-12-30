@@ -3,6 +3,7 @@ from sqlalchemy import String, Date, ForeignKey
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from database import Base
+from katalog import redosled
 
 
 class Klijent(Base):
@@ -34,7 +35,12 @@ class Vezba(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     naziv: Mapped[str] = mapped_column(String(100), unique=True)
-    kategorija: Mapped[str | None] = mapped_column(String(50), default=None)
+    kategorija: Mapped[str | None] = mapped_column(String(50), default=None)  # jedna od katalog.GRUPE
+    # "ponavljanja" ili "sekunde" (npr. plank). Kod sekundi polja "ponavljanja"
+    # u planu i serijama znače broj sekundi.
+    jedinica: Mapped[str] = mapped_column(String(20), default="ponavljanja", server_default="ponavljanja")
+    # True za zgib, sklekove...: kilaža je dodatni teg, a bez nje je bodyweight
+    sopstvena_tezina: Mapped[bool] = mapped_column(default=False, server_default="0")
 
 
 class Plan(Base):
@@ -58,7 +64,12 @@ class DanPlana(Base):
     redni_broj: Mapped[int]
 
     plan: Mapped["Plan"] = relationship(back_populates="dani")
-    vezbe: Mapped[list["VezbaUDanu"]] = relationship(back_populates="dan")
+    stavke: Mapped[list["VezbaUDanu"]] = relationship(back_populates="dan")
+
+    @property
+    def vezbe(self) -> list["VezbaUDanu"]:
+        """Vežbe dana, uvek složene po grupama (vidi katalog.GRUPE)."""
+        return sorted(self.stavke, key=lambda stavka: redosled(stavka.vezba))
 
 
 class VezbaUDanu(Base):
@@ -67,10 +78,13 @@ class VezbaUDanu(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     dan_id: Mapped[int] = mapped_column(ForeignKey("dani_plana.id"))
     vezba_id: Mapped[int] = mapped_column(ForeignKey("vezbe.id"))
-    serije: Mapped[int]
-    ponavljanja: Mapped[int]
+    # Plan je samo spisak vežbi, pa se ove tri kolone više ne koriste (serije, ponavljanja
+    # i kilaža se upisuju na treningu). Ostale su zbog planova koji su ih ranije imali.
+    serije: Mapped[int] = mapped_column(default=0)
+    ponavljanja: Mapped[int] = mapped_column(default=0)
+    kilaza: Mapped[float | None] = mapped_column(default=None)
 
-    dan: Mapped["DanPlana"] = relationship(back_populates="vezbe")
+    dan: Mapped["DanPlana"] = relationship(back_populates="stavke")
     vezba: Mapped["Vezba"] = relationship()
 
 class Trening(Base):

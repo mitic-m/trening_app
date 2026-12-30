@@ -6,11 +6,13 @@ from sqlalchemy.orm import Session
 
 from bezbednost import napravi_hes, napravi_token, procitaj_token, proveri_lozinku
 from database import Base, engine, SessionLocal
+from katalog import GRUPE, pripremi_katalog, redosled
 from pdf_izvestaj import napravi_pdf
 import models
 import schemas
 
 Base.metadata.create_all(bind=engine)
+pripremi_katalog(engine)
 
 app = FastAPI()
 
@@ -139,7 +141,31 @@ def dodaj_vezbu(podaci: schemas.VezbaCreate, db: Session = Depends(get_db)):
 
 @app.get("/vezbe", response_model=list[schemas.VezbaOut], dependencies=[Depends(trenutni_korisnik)])
 def sve_vezbe(db: Session = Depends(get_db)):
-    return db.query(models.Vezba).all()
+    return sorted(db.query(models.Vezba).all(), key=redosled)
+
+
+@app.get("/grupe", response_model=list[str], dependencies=[Depends(trenutni_korisnik)])
+def grupe_vezbi():
+    """Grupe vežbi, redom kojim se prikazuju."""
+    return GRUPE
+
+
+@app.put("/vezbe/{vezba_id}", response_model=schemas.VezbaOut, dependencies=[Depends(samo_trener)])
+def izmeni_vezbu(vezba_id: int, podaci: schemas.VezbaCreate, db: Session = Depends(get_db)):
+    vezba = db.get(models.Vezba, vezba_id)
+    if vezba is None:
+        raise HTTPException(status_code=404, detail="Vežba ne postoji")
+    zauzeto = (
+        db.query(models.Vezba)
+        .filter(models.Vezba.naziv == podaci.naziv, models.Vezba.id != vezba_id)
+        .first()
+    )
+    if zauzeto:
+        raise HTTPException(status_code=400, detail="Vežba sa tim nazivom već postoji")
+    primeni_izmene(vezba, podaci)
+    db.commit()
+    db.refresh(vezba)
+    return vezba
 
 
 @app.delete("/vezbe/{vezba_id}", dependencies=[Depends(samo_trener)])
@@ -147,6 +173,11 @@ def obrisi_vezbu(vezba_id: int, db: Session = Depends(get_db)):
     vezba = db.get(models.Vezba, vezba_id)
     if vezba is None:
         raise HTTPException(status_code=404, detail="Vežba ne postoji")
+    # Vežba koja se negde koristi ne sme da nestane, inače bi plan ili istorija ostali bez nje
+    if db.query(models.VezbaUDanu).filter(models.VezbaUDanu.vezba_id == vezba_id).first():
+        raise HTTPException(status_code=400, detail="Vežba je u nekom planu. Prvo je ukloni iz plana.")
+    if db.query(models.SerijaTreninga).filter(models.SerijaTreninga.vezba_id == vezba_id).first():
+        raise HTTPException(status_code=400, detail="Vežba je u upisanim treninzima, pa ne može da se obriše.")
     db.delete(vezba)
     db.commit()
     return {"poruka": "Vežba obrisana"}
@@ -225,8 +256,7 @@ def vezbe_u_danu(
     db: Session = Depends(get_db),
     korisnik: models.Korisnik = Depends(trenutni_korisnik),
 ):
-    nadji_dan(db, dan_id, korisnik)
-    return db.query(models.VezbaUDanu).filter(models.VezbaUDanu.dan_id == dan_id).all()
+    return nadji_dan(db, dan_id, korisnik).vezbe
 
 
 @app.get("/planovi/{plan_id}", response_model=schemas.PlanDetalj)
@@ -349,7 +379,8 @@ def ceo_trening(
         grupe[serija.vezba_id]["serije"].append(serija)
 
     osnova = schemas.TreningOut.model_validate(trening).model_dump()
-    return {**osnova, "vezbe": list(grupe.values())}
+    vezbe = sorted(grupe.values(), key=lambda grupa: redosled(grupa["vezba"]))
+    return {**osnova, "vezbe": vezbe}
 
 
 @app.get("/klijenti/{klijent_id}/istorija/{vezba_id}", response_model=schemas.IstorijaVezbe)
@@ -442,6 +473,51 @@ def izmeni_trening(
     return trening
 
 
+@app.put("/treninzi/{trening_id}", response_model=schemas.TreningOut)
+def ispravi_trening(
+    trening_id: int, podaci: schemas.TreningIzmena,
+    db: Session = Depends(get_db),
+    korisnik: models.Korisnik = Depends(trenutni_korisnik),
+):
+    """Zamenjuje ceo trening ispravljenim: podatke o treningu i sve serije."""
+    trening = nadji_trening(db, trening_id, korisnik)
+    dan = nadji_dan(db, podaci.dan_id, korisnik)
+    if dan.plan.klijent_id != trening.klijent_id:
+        raise HTTPException(status_code=400, detail="Dan nije iz plana ovog klijenta")
+    for vezba_id in {s.vezba_id for s in podaci.serije}:
+        if db.get(models.Vezba, vezba_id) is None:
+            raise HTTPException(status_code=404, detail="Vežba ne postoji")
+
+    for polje, vrednost in podaci.model_dump(exclude={"serije"}).items():
+        setattr(trening, polje, vrednost)
+    obrisi_serije_treninga(db, trening_id)
+    for serija in podaci.serije:
+        db.add(models.SerijaTreninga(trening_id=trening_id, **serija.model_dump()))
+    # Jedan commit za sve: ili se sačuva cela ispravka, ili ostaje sve po starom
+    db.commit()
+    db.refresh(trening)
+    return trening
+
+
+def obrisi_serije_treninga(db: Session, trening_id: int):
+    db.query(models.SerijaTreninga).filter(
+        models.SerijaTreninga.trening_id == trening_id
+    ).delete()
+
+
+@app.delete("/treninzi/{trening_id}")
+def obrisi_trening(
+    trening_id: int,
+    db: Session = Depends(get_db),
+    korisnik: models.Korisnik = Depends(trenutni_korisnik),
+):
+    trening = nadji_trening(db, trening_id, korisnik)
+    obrisi_serije_treninga(db, trening_id)
+    db.delete(trening)
+    db.commit()
+    return {"poruka": "Trening obrisan"}
+
+
 @app.patch("/serije/{serija_id}", response_model=schemas.SerijaOut)
 def izmeni_seriju(
     serija_id: int, podaci: schemas.SerijaUpdate,
@@ -489,12 +565,7 @@ def kopiraj_plan(plan_id: int, podaci: schemas.PlanKopija, db: Session = Depends
         db.add(novi_dan)
         db.flush()
         for stavka in dan.vezbe:
-            db.add(models.VezbaUDanu(
-                dan_id=novi_dan.id,
-                vezba_id=stavka.vezba_id,
-                serije=stavka.serije,
-                ponavljanja=stavka.ponavljanja,
-            ))
+            db.add(models.VezbaUDanu(dan_id=novi_dan.id, vezba_id=stavka.vezba_id))
 
     db.commit()
     db.refresh(novi)
@@ -526,17 +597,6 @@ def obrisi_dan(dan_id: int, db: Session = Depends(get_db)):
     db.delete(dan)
     db.commit()
     return {"poruka": "Dan obrisan"}
-
-
-@app.patch("/vezbe-u-danu/{stavka_id}", response_model=schemas.VezbaUDanuOut, dependencies=[Depends(samo_trener)])
-def izmeni_vezbu_u_danu(stavka_id: int, podaci: schemas.VezbaUDanuUpdate, db: Session = Depends(get_db)):
-    stavka = db.get(models.VezbaUDanu, stavka_id)
-    if stavka is None:
-        raise HTTPException(status_code=404, detail="Stavka ne postoji")
-    primeni_izmene(stavka, podaci)
-    db.commit()
-    db.refresh(stavka)
-    return stavka
 
 
 @app.delete("/vezbe-u-danu/{stavka_id}", dependencies=[Depends(samo_trener)])
@@ -587,9 +647,7 @@ def obrisi_klijenta(klijent_id: int, db: Session = Depends(get_db)):
 
     treninzi = db.query(models.Trening).filter(models.Trening.klijent_id == klijent_id).all()
     for trening in treninzi:
-        db.query(models.SerijaTreninga).filter(
-            models.SerijaTreninga.trening_id == trening.id
-        ).delete()
+        obrisi_serije_treninga(db, trening.id)
         db.delete(trening)
 
     planovi = db.query(models.Plan).filter(models.Plan.klijent_id == klijent_id).all()

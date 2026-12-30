@@ -76,7 +76,7 @@
         }
         const lista = document.createElement("ul");
         for (const v of dan.vezbe) {
-          lista.appendChild(element("li", `${v.vezba.naziv}: ${v.serije} x ${v.ponavljanja}`));
+          lista.appendChild(element("li", v.vezba.naziv));
         }
         kutija.append(naslov, lista);
       }
@@ -102,10 +102,13 @@
         const t = await dohvati(`/treninzi/${trening.id}`);
         if (t.vezbe.length === 0) kutija.appendChild(element("p", "Nema upisanih serija."));
         for (const stavka of t.vezbe) {
-          const serije = stavka.serije.map((s) => `${s.kilaza} kg x ${s.ponavljanja}`).join(", ");
+          const serije = stavka.serije.map((s) => serijaTekst(s, stavka.vezba)).join(", ");
           kutija.appendChild(element("p", `${stavka.vezba.naziv}: ${serije}`));
         }
         if (t.komentar) kutija.appendChild(element("em", `Komentar: ${t.komentar}`));
+        const red = element("p", "");
+        red.appendChild(link("Ispravi ili obriši trening", `/app/unos.html?trening=${trening.id}`, ""));
+        kutija.appendChild(red);
       }, { once: true });
       return kutija;
     }

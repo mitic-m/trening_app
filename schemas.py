@@ -1,7 +1,9 @@
 from datetime import date
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from katalog import GRUPE
 
 
 class KlijentCreate(BaseModel):
@@ -17,12 +19,25 @@ class KlijentOut(KlijentCreate):
 
 
 class VezbaCreate(BaseModel):
-    naziv: str
-    kategorija: str | None = None
+    naziv: str = Field(min_length=1, max_length=100)
+    kategorija: str
+    jedinica: Literal["ponavljanja", "sekunde"] = "ponavljanja"
+    sopstvena_tezina: bool = False
+
+    @field_validator("kategorija")
+    @classmethod
+    def poznata_grupa(cls, vrednost: str) -> str:
+        if vrednost not in GRUPE:
+            raise ValueError("Nepoznata grupa vežbi")
+        return vrednost
 
 
-class VezbaOut(VezbaCreate):
+class VezbaOut(BaseModel):
     id: int
+    naziv: str
+    kategorija: str | None
+    jedinica: str
+    sopstvena_tezina: bool
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -52,8 +67,6 @@ class DanOut(DanCreate):
 
 class VezbaUDanuCreate(BaseModel):
     vezba_id: int
-    serije: int
-    ponavljanja: int
 
 
 class VezbaUDanuOut(VezbaUDanuCreate):
@@ -65,8 +78,6 @@ class VezbaUDanuOut(VezbaUDanuCreate):
 
 class VezbaUDanuDetalj(BaseModel):
     id: int
-    serije: int
-    ponavljanja: int
     vezba: VezbaOut
 
     model_config = ConfigDict(from_attributes=True)
@@ -110,6 +121,16 @@ class SerijaCreate(BaseModel):
     redni_broj: int
     kilaza: float
     ponavljanja: int
+
+
+class TreningIzmena(BaseModel):
+    # Ceo ispravljen trening: nove serije zamenjuju sve stare
+    dan_id: int
+    datum: date
+    osecaj_pri_dolasku: int = Field(ge=1, le=5)
+    osecaj_tokom: int = Field(ge=1, le=5)
+    komentar: str | None = None
+    serije: list[SerijaCreate] = Field(min_length=1)
 
 
 class SerijaOut(SerijaCreate):
@@ -192,11 +213,6 @@ class PlanKopija(BaseModel):
 class DanUpdate(BaseModel):
     naziv: str | None = None
     redni_broj: int | None = None
-
-
-class VezbaUDanuUpdate(BaseModel):
-    serije: int | None = None
-    ponavljanja: int | None = None
 
 
 class KorisnikCreate(BaseModel):

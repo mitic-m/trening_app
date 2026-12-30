@@ -22,8 +22,7 @@ def napravi_pdf(plan, klijent) -> bytes:
 
         pdf.set_font("Arial", "", 12)
         for stavka in dan.vezbe:
-            tekst = f"{stavka.vezba.naziv}: {stavka.serije} x {stavka.ponavljanja}"
-            pdf.cell(0, 8, tekst, new_x="LMARGIN", new_y="NEXT")
+            pdf.cell(0, 8, f"- {stavka.vezba.naziv}", new_x="LMARGIN", new_y="NEXT")
         pdf.ln(3)
 
     return bytes(pdf.output())
